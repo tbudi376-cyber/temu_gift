@@ -7,14 +7,58 @@ Dicatat sebelum memasuki Fase 0 agar menjadi acuan saat implementasi dan spike, 
 ### 1. Referensi `seed.sql` di `docs/TEMPLATES.md` §5 vs `setupDatabase()` di Apps Script
 - **Temuan:** `docs/TEMPLATES.md` §5 (baris 139) menyebut bahwa setiap template menyertakan `demoContent` yang dipakai oleh `/demo/[templateId]`, katalog, dan `seed.sql`.
 - **Ketidaksesuaian:** Arsitektur biaya nol (`docs/ARCHITECTURE.md` §2, §4 dan `docs/ANTIGRAVITY_PROMPTS.md` Fase 0) tidak memakai database SQL; penyimpanan memakai Google Sheets dan inisialisasi tab + data awal (`Templates` dan `Settings`) dilakukan oleh fungsi `setupDatabase()` di Google Apps Script.
-- **Ketetapan sementara:** Abaikan referensi `seed.sql`; gunakan `setupDatabase()` di Apps Script untuk mengisi tab `Templates` dan `Settings`, sementara `demoContent` tetap berada di kode frontend untuk `/demo/[templateId]` dan katalog.
+- **Ketetapan:** Abaikan referensi `seed.sql`; gunakan `setupDatabase()` di Apps Script untuk mengisi tab `Templates` dan `Settings` (terverifikasi idempoten pada Fase 0), sementara `demoContent` tetap berada di kode frontend untuk `/demo/[templateId]` dan katalog.
 
-### 2. Pengaturan `trailingSlash` di `next.config.ts` vs Rewrite `public/_redirects`
-- **Temuan:** `docs/ARCHITECTURE.md` §3 dan §8 mendefinisikan `output: 'export'` dan rewrite Cloudflare Pages `public/_redirects` berupa `/g/* -> /g/index.html`, `/preview/* -> /preview/index.html`, `/kelola/* -> /kelola/index.html`, dan `/lacak/* -> /lacak/index.html`, dengan catatan eksplisit untuk menguji `trailingSlash` pada Spike Fase 0.
-- **Risiko:** Di Next.js `output: 'export'`, tanpa `trailingSlash: true`, rute seperti `/g` biasanya menghasilkan `out/g.html` alih-alih `out/g/index.html`, sehingga target rewrite `/g/index.html` bisa gagal atau menghasilkan 404 di Cloudflare Pages.
-- **Tindak lanjut:** Wajib diuji dan dikunci hasilnya pada **Spike Fase 0** (butir d), lalu catat konfigurasi final `trailingSlash` dan `public/_redirects` di dokumen ini.
+### 2. Pengaturan `trailingSlash` di `next.config.ts` vs Rewrite `public/_redirects` *(TERTUTUP — HASIL SPIKE FASE 0)*
+- **Temuan awal:** `docs/ARCHITECTURE.md` §3 dan §8 mendefinisikan `output: 'export'` dan rewrite `public/_redirects` berupa `/g/* -> /g/index.html`, `/preview/* -> /preview/index.html`, `/kelola/* -> /kelola/index.html`, dan `/lacak/* -> /lacak/index.html`.
+- **Hasil uji nyata di Cloudflare Pages (28 Nov 2026):**
+  - Percobaan 1 (`trailingSlash: true` + `/g/* /g/index.html 200`): **GAGAL (`HTTP 404`)**. Cloudflare Pages menerapkan *pretty URLs* (`/g/index.html` → `308 /g/`) dan mengabaikan aturan rewrite ketika tujuan (`/g/index.html`) cocok dengan pola sumber (`/g/*`) untuk mencegah *infinite loop*.
+  - Percobaan 2 (`trailingSlash: false` + `/g/* /g 200`, `/preview/* /preview 200`, `/kelola/* /kelola 200`, `/lacak/* /lacak 200`): **LULUS (`HTTP 200` tanpa redirect/loop)** untuk `/g/uji-spike-123`, `/g/uji-spike-123/`, `/preview/TW-TEST1234`, `/kelola/TW-TEST1234`, dan `/lacak/TW-TEST1234`.
+- **Keputusan final (terkunci):** Gunakan `trailingSlash: false` di `next.config.ts`, aturan rewrite tanpa `/index.html` (`/g/* /g 200`, dst.) di `public/_redirects`, dan pasang `X-Robots-Tag: noindex, nofollow` pada **kedua** bentuk jalur (`/g` dan `/g/*`, dst.) di `public/_headers`. Komponen klien wajib menormalkan slash di akhir `window.location.pathname`.
 
 ### 3. Potensi Bentrok Rute `/pesan/sukses` dengan `/pesan/[templateId]` (Fase 2)
 - **Temuan:** `docs/ANTIGRAVITY_PROMPTS.md` Fase 2 (butir 3) meminta halaman `/pesan/[templateId]` dan `/pesan/sukses`, sedangkan `docs/ARCHITECTURE.md` §3 dan §8 mencatat `/pesan/[templateId]` memakai `generateStaticParams` (untuk 3 ID template: `birthday-story`, `anniversary`, `greeting-lite`).
 - **Risiko:** Di Next.js App Router, segmen statis `app/pesan/sukses/page.tsx` sejajar dengan `app/pesan/[templateId]/page.tsx` secara umum lebih diprioritaskan oleh router, namun tetap perlu dipastikan kompatibilitasnya pada `output: 'export'` dan tidak boleh ada `templateId` bernilai `sukses`.
-- **Tindak lanjut:** Pada **Fase 2**, verifikasi saat `npm run build` bahwa `out/pesan/sukses` (atau `out/pesan/sukses.html`) dan ketiga rute `out/pesan/{birthday-story,anniversary,greeting-lite}` ter-export dengan benar tanpa konflik, serta pastikan validasi `templateId` menolak nilai di luar 3 template resmi.
+- **Tindak lanjut:** Pada **Fase 2**, verifikasi saat `npm run build` bahwa `out/pesan/sukses.html` dan ketiga rute `out/pesan/{birthday-story,anniversary,greeting-lite}.html` ter-export dengan benar tanpa konflik, serta pastikan validasi `templateId` menolak nilai di luar 3 template resmi.
+
+---
+
+## Fase 0 — Keputusan Teknis & Hasil Spike (28 November 2026)
+
+### Keputusan Teknis Baru (Fase 0)
+
+1. **Bundling Apps Script dengan `esbuild` untuk `@google/clasp` v3.4.1**
+   - **Konteks:** `@google/clasp` v3.x telah menghapus transpiler TypeScript bawaan (`ts2gas`).
+   - **Keputusan:** Tambah `apps-script/build.mjs` berbasis `esbuild` yang membundel `apps-script/src/Code.ts` ke `apps-script/dist/Code.js` (format IIFE dengan pembungkus fungsi global `doGet`, `doPost`, `setupDatabase`) dan menyalin `appsscript.json` ke `apps-script/dist/appsscript.json`. `.clasp.json` diarahkan ke `"rootDir": "dist"`. Fungsi murni di `apps-script/src/core/` tetap diimpor langsung oleh Vitest.
+2. **Helper perbandingan waktu-konstan murni (`timingSafeEqual`)**
+   - **Keputusan:** Ditempatkan di `apps-script/src/core/crypto.ts` tanpa dependensi `node:crypto` agar kompatibel dengan runtime Google Apps Script V8 sekaligus dapat diuji unit di Vitest. Dipakai oleh `verifySpikeKey` pada Fase 0 dan akan dipakai ulang untuk verifikasi token/HMAC pada Fase 1–3.
+3. **Kunci versi `typescript@^5.9.3` (pure JS)**
+   - **Konteks:** `typescript@7.0.2` (kompiler native Go) belum menyediakan binari `@typescript/typescript-android-arm64`, sehingga gagal di perangkat pengembangan Android ARM64.
+   - **Keputusan:** Mengunci `typescript` ke `^5.9.3` (pure JS, didukung resmi Next.js 16.4.6, Vitest 5.1.2, dan desktop/CI) di root repo maupun `apps-script/`.
+4. **Catatan lingkungan Android lokal (FUSE `noexec` & SWC WASM)**
+   - **Konteks:** Workspace `/sdcard/temu_gift` berada pada mount FUSE `noexec` tanpa symlink, dan Next.js 16.4.6 tidak menyertakan binari `@next/swc-android-arm64`.
+   - **Keputusan:** Di perangkat Android lokal, eksekusi `node_modules` dijalankan melalui cache f2fs lokal `$HOME/.cache/temu_gift-exec` dengan `@next/swc-wasm-nodejs@16.4.6` (`--no-save`, `--webpack`, `NEXT_TEST_WASM_DIR`) sementara seluruh kode sumber, `package.json`, dan `package-lock.json` tetap standar di `/sdcard/temu_gift` sehingga desktop dan Cloudflare Pages CI berjalan langsung dengan `npm ci && npm run build`.
+5. **Cloudflare Pages via Wrangler 4.169.0**
+   - **Konteks:** `wrangler pages project create` pada Wrangler 4.169.0 secara default mendelegasikan proyek baru ke Cloudflare Workers Static Assets kecuali diberi flag `--force` saat pembuatan pertama kali.
+   - **Keputusan:** Proyek Pages `temu-waktu-gift-spike` dibuat dengan `wrangler pages project create ... --force`; deploy berikutnya berjalan normal via `wrangler pages deploy out` tanpa `--force`.
+6. **Validasi font lokal `next/font/google`**
+   - **Hasil:** `Plus_Jakarta_Sans` melalui `next/font/google` terbundel lokal sebagai 4 berkas `.woff2` di `out/_next/static/media/`, dan pemeriksaan `grep` atas seluruh `out/` memastikan **0 URL eksternal** ke `fonts.googleapis.com` atau `fonts.gstatic.com`.
+
+### Hasil Uji Nyata `setupDatabase()` & 5 Spike Teknis
+
+Lingkungan uji:
+- Frontend preview: `https://temu-waktu-gift-spike.pages.dev` (Cloudflare Pages, Next.js 16.4.6 static export)
+- Backend API: Google Apps Script Web App deployment `@7` (`executeAs: USER_DEPLOYING`, `access: ANYONE_ANONYMOUS`, Drive Advanced Service v2)
+- Database: Google Sheet container-bound "Temu Waktu Gift DB"
+
+| Uji | Hasil | Bukti & Angka Terukur | Implikasi Arsitektur |
+|---|---|---|---|
+| **`setupDatabase()`** | **LULUS** | Eksekusi di Apps Script Editor (`ok: true`): seluruh 8 tab (`Templates`, `Orders`, `Gifts`, `Assets`, `Music`, `Reports`, `Settings`, `Audit`) berstatus `verified`, `seededRows: 0` (idempoten, tidak menimpa data yang sudah ada), `extraTabs: []`. | Skema Sheets siap untuk Fase 1 tanpa migrasi merusak. |
+| **Spike (a) — CORS dari Cloudflare Pages ke `/exec`** | **LULUS** | `POST` dengan `Content-Type: text/plain;charset=utf-8` dari origin `https://temu-waktu-gift-spike.pages.dev` ke `/exec` berhasil mengembalikan `{"ok":true,"data":{"status":"ok","service":"temu-waktu-gift","phase":0,"method":"POST","serverMs":2}}` (`clientMs: 3113 ms`), tanpa error preflight CORS dan tanpa blokir CSP (`connect-src` mencakup `script.google.com` & `script.googleusercontent.com`). | Pola single-endpoint `POST text/plain` valid di browser produksi. |
+| **Spike (b) — `spike_upload` ~500 KB × 12 berurutan + `Drive.Files.remove`** | **LULUS** | Payload JPEG ~521 KB (~711.400 karakter base64 per permintaan) berhasil diunggah berurutan ke Drive tanpa error batas ukuran body: pada sesi ke-2 yang diukur penuh, foto #1–#8 sukses seluruhnya (Client `5.150–8.073 ms`, rata-rata `~6,9 detik/foto`; Server `3.077–5.253 ms`, rata-rata `~4,6 detik/foto`), lalu foto #9–#12 ditolak dengan `RATE_LIMITED` tepat saat batas pengaman 20 file folder `_spike` tercapai (12 file dari uji awal + 8 file sesi ke-2 = 20 file tersimpan). Estimasi total 12 foto ~521 KB berurutan: `~83 detik` (±1,4 menit; lebih cepat pada target kompresi produksi ≤ 400 KB). Uji `spike_cleanup` berikutnya menghapus permanen seluruh 20 berkas (`removedCount: 20, failedIds: [], serverMs: 5558 ms`) melalui `Drive.Files.remove`. | Unggah foto via base64 ke Apps Script layak untuk paket 12 foto dengan progres per berkas & retry di Fase 2; Drive Advanced Service v2 (`Drive.Files.remove`) terkonfirmasi berjalan untuk hapus permanen Fase 3. |
+| **Spike (c) — Latensi dingin vs hangat (`spike_latency`)** | **LULUS (dengan catatan)** | Pengukuran dari browser Pages: sampel berurutan mencatat Client `1.791–3.341 ms`, Server `691–2.009 ms`, baca Sheet `690–2.008 ms` (uji CLI awal: `sheetReadMs: 1.131 ms`, `serverMs: 1.132 ms`). Seluruh sampel melaporkan `coldStartHint: true` karena GAS tidak menjamin persistensi variabel global antar permintaan web app. | Latensi 1,8–3,4 detik dapat diterima untuk pembukaan gift **dengan syarat**: (1) satu panggilan `getGift` mengembalikan seluruh data (tanpa waterfall), (2) layar pembuka/loading di `/g` menutupi jeda 2–3,5 detik, dan (3) cache lintas permintaan memakai `CacheService`, bukan variabel memori JS. |
+| **Spike (d) — `_redirects` & `trailingSlash`** | **LULUS** | Setelah mengganti ke `trailingSlash: false` + `/g/* /g 200` (beserta `/preview/*`, `/kelola/*`, `/lacak/*`), seluruh rute (`/g`, `/g/uji-spike-123`, `/g/uji-spike-123/`, `/preview/TW-TEST1234`, `/kelola/TW-TEST1234`, `/lacak/TW-TEST1234`) mengembalikan `HTTP 200` langsung tanpa redirect/loop, dengan `X-Robots-Tag: noindex, nofollow`, dan halaman `/g` membaca `Slug terbaca: uji-spike-123`. Halaman `/` tetap `HTTP 200` tanpa `noindex` (indexable). | Pola rute dinamis static export di Cloudflare Pages tervalidasi penuh. |
+| **Spike (e) — `thumbnail?id=` di WhatsApp in-app browser** | **LULUS** | Tautan `https://temu-waktu-gift-spike.pages.dev/g/uji-spike-123/?img=<fileId>` dibuka di WhatsApp in-app browser Android: halaman menampilkan `Pathname: /g/uji-spike-123`, `Slug terbaca: uji-spike-123`, `Status muat gambar: Berhasil tampil`, dan gambar `https://drive.google.com/thumbnail?id=<fileId>&sz=w1600` tampil utuh tanpa ikon pecah maupun prompt login Google. | Penyajian foto via Google Drive `thumbnail?id=&sz=w1600` layak untuk penerima dari WhatsApp Android. *(Catatan: iOS Safari tetap perlu diuji pada Fase 1/5 sesuai rencana pengujian.)* |
+
+### Keputusan Kelayakan Arsitektur (Go/No-Go Fase 0 → Fase 1)
+**GO — Arsitektur biaya nol layak dilanjutkan ke Fase 1.** Seluruh 5 uji spike (a)–(e), `setupDatabase()`, dan penghapusan permanen `Drive.Files.remove` lulus. Tindak lanjut keamanan sebelum Fase 1: hapus `SPIKE_SECRET` dari Script Properties dan hapus/ganti endpoint `spike_*` saat mengimplementasikan action Fase 1 di `apps-script/src/Code.ts`.
