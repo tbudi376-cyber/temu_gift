@@ -10,12 +10,13 @@ build/
 *.tsbuildinfo
 next-env.d.ts
 
-# Apps Script / clasp
+# Apps Script / clasp / Wrangler
 apps-script/dist/
 .clasp.json
 apps-script/.clasp.json
 .clasprc.json
 apps-script/.clasprc.json
+.wrangler/
 
 # Environment & secrets
 .env
