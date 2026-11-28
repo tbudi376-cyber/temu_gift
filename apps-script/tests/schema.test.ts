@@ -1,0 +1,178 @@
+import { describe, expect, it } from "vitest";
+import {
+  DEFAULT_SETTINGS_ROWS,
+  DEFAULT_TEMPLATES_ROWS,
+  SHEET_SCHEMAS,
+  inspectHeaderRow,
+  shouldSeedDefaultRows,
+} from "../src/core/schema";
+
+describe("SHEET_SCHEMAS", () => {
+  it("mendefinisikan tepat 8 tab sesuai docs/ARCHITECTURE.md §4", () => {
+    const names = SHEET_SCHEMAS.map((s) => s.name);
+    expect(names).toEqual([
+      "Templates",
+      "Orders",
+      "Gifts",
+      "Assets",
+      "Music",
+      "Reports",
+      "Settings",
+      "Audit",
+    ]);
+  });
+
+  it("memiliki kolom header persis sesuai spesifikasi", () => {
+    const byName = Object.fromEntries(
+      SHEET_SCHEMAS.map((s) => [s.name, s.headers]),
+    );
+
+    expect(byName.Templates).toEqual([
+      "id",
+      "name",
+      "description",
+      "schema_version",
+      "is_active",
+      "sort_order",
+    ]);
+    expect(byName.Orders).toEqual([
+      "order_code",
+      "template_id",
+      "status",
+      "manage_token_hash",
+      "buyer_name",
+      "buyer_whatsapp",
+      "price_idr",
+      "payment_proof_file_id",
+      "paid_at",
+      "reviewed_at",
+      "reject_reason",
+      "accepted_terms_at",
+      "draft_expires_at",
+      "created_at",
+      "updated_at",
+      "public_id",
+      "drive_folder_id",
+      "admin_preview_link",
+    ]);
+    expect(byName.Gifts).toEqual([
+      "public_id",
+      "order_code",
+      "custom_slug",
+      "content_json",
+      "theme_json",
+      "password_hash",
+      "password_salt",
+      "password_hint",
+      "activated_at",
+      "expires_at",
+      "is_suspended",
+      "view_count",
+      "first_viewed_at",
+      "last_viewed_at",
+    ]);
+    expect(byName.Assets).toEqual([
+      "asset_id",
+      "order_code",
+      "kind",
+      "drive_file_id",
+      "mime",
+      "size_bytes",
+      "created_at",
+    ]);
+    expect(byName.Music).toEqual([
+      "track_id",
+      "title",
+      "artist",
+      "license_source",
+      "license_url",
+      "file_path",
+      "mood",
+      "duration_sec",
+      "is_active",
+    ]);
+    expect(byName.Reports).toEqual([
+      "report_id",
+      "public_id",
+      "reason",
+      "note",
+      "status",
+      "created_at",
+    ]);
+    expect(byName.Settings).toEqual(["key", "value"]);
+    expect(byName.Audit).toEqual([
+      "timestamp",
+      "admin_email",
+      "action",
+      "order_code",
+      "detail",
+    ]);
+  });
+
+  it("menyiapkan seed default Templates dan Settings yang cocok dengan jumlah kolom", () => {
+    const templatesSchema = SHEET_SCHEMAS.find((s) => s.name === "Templates");
+    const settingsSchema = SHEET_SCHEMAS.find((s) => s.name === "Settings");
+    expect(templatesSchema).toBeDefined();
+    expect(settingsSchema).toBeDefined();
+
+    expect(DEFAULT_TEMPLATES_ROWS.map((row) => row[0])).toEqual([
+      "birthday-story",
+      "anniversary",
+      "greeting-lite",
+    ]);
+    for (const row of DEFAULT_TEMPLATES_ROWS) {
+      expect(row).toHaveLength(templatesSchema!.headers.length);
+    }
+
+    expect(DEFAULT_SETTINGS_ROWS.map((row) => row[0])).toEqual([
+      "price_idr",
+      "active_days",
+      "draft_days",
+      "grace_days",
+      "admin_wa",
+      "qris_url",
+      "pay_instructions",
+      "terms_version",
+    ]);
+    for (const row of DEFAULT_SETTINGS_ROWS) {
+      expect(row).toHaveLength(settingsSchema!.headers.length);
+    }
+  });
+});
+
+describe("inspectHeaderRow", () => {
+  it("mengembalikan empty bila baris header kosong seluruhnya", () => {
+    expect(inspectHeaderRow(["key", "value"], [])).toEqual({ status: "empty" });
+    expect(inspectHeaderRow(["key", "value"], ["", "   "])).toEqual({
+      status: "empty",
+    });
+  });
+
+  it("mengembalikan match bila header cocok termasuk mengabaikan sel kosong di kanan", () => {
+    expect(inspectHeaderRow(["key", "value"], ["key", "value", "", ""])).toEqual({
+      status: "match",
+    });
+  });
+
+  it("mengembalikan mismatch dengan daftar kolom hilang, ekstra, dan urutan berbeda", () => {
+    const result = inspectHeaderRow(
+      ["id", "name", "is_active"],
+      ["id", "title", "is_active", "legacy_col"],
+    );
+    expect(result.status).toBe("mismatch");
+    if (result.status === "mismatch") {
+      expect(result.missing).toEqual(["name"]);
+      expect(result.extra).toEqual(["title", "legacy_col"]);
+      expect(result.actual).toEqual(["id", "title", "is_active", "legacy_col"]);
+    }
+  });
+});
+
+describe("shouldSeedDefaultRows", () => {
+  it("hanya mengisi seed bila belum ada baris data (lastRow <= 1)", () => {
+    expect(shouldSeedDefaultRows(0)).toBe(true);
+    expect(shouldSeedDefaultRows(1)).toBe(true);
+    expect(shouldSeedDefaultRows(2)).toBe(false);
+    expect(shouldSeedDefaultRows(10)).toBe(false);
+  });
+});

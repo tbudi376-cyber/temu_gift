@@ -1,0 +1,28 @@
+import { build } from "esbuild";
+import { copyFileSync, mkdirSync } from "node:fs";
+import { resolve } from "node:path";
+
+const distDir = resolve("dist");
+mkdirSync(distDir, { recursive: true });
+
+await build({
+  entryPoints: ["src/Code.ts"],
+  bundle: true,
+  format: "iife",
+  globalName: "__TemuWaktuApp",
+  target: "es2020",
+  outfile: resolve(distDir, "Code.js"),
+  banner: {
+    js: "// Bundled by esbuild for Google Apps Script V8. Edit src/*.ts, not dist/Code.js.",
+  },
+  footer: {
+    js: [
+      "function doGet(e) { return __TemuWaktuApp.doGet(e); }",
+      "function doPost(e) { return __TemuWaktuApp.doPost(e); }",
+      "function setupDatabase() { return __TemuWaktuApp.setupDatabase(); }",
+    ].join("\n"),
+  },
+});
+
+copyFileSync(resolve("appsscript.json"), resolve(distDir, "appsscript.json"));
+console.log("Apps Script build selesai -> dist/Code.js & dist/appsscript.json");
