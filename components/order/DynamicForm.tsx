@@ -661,6 +661,7 @@ export function DynamicForm({
   );
 
   const lastSyncedSnapshotRef = useRef<string>(initialSnapshotString);
+  const latestSnapshotRef = useRef<string>(initialSnapshotString);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -677,10 +678,10 @@ export function DynamicForm({
     if (hasCheckedLocalCacheRef.current || mode === "admin") {
       return;
     }
-    hasCheckedLocalCacheRef.current = true;
 
     const cached = readLocalDraftCache(orderCode);
     if (!cached || cached.syncedToServer) {
+      hasCheckedLocalCacheRef.current = true;
       return;
     }
 
@@ -707,6 +708,7 @@ export function DynamicForm({
       if (!isMountedRef.current) {
         return;
       }
+      hasCheckedLocalCacheRef.current = true;
       setContent(restoredContent);
       setTheme(cached.theme);
       setBuyerName(cached.buyerName);
@@ -742,6 +744,10 @@ export function DynamicForm({
     ],
   );
 
+  useEffect(() => {
+    latestSnapshotRef.current = currentSnapshotString;
+  }, [currentSnapshotString]);
+
   const safeStepIndex = Math.min(
     Math.max(0, stepIndex),
     Math.max(0, visibleSteps.length - 1),
@@ -775,10 +781,14 @@ export function DynamicForm({
   }, []);
 
   const focusErrorBanner = useCallback(() => {
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     window.setTimeout(() => {
       errorAlertRef.current?.focus();
       errorAlertRef.current?.scrollIntoView({
-        behavior: "smooth",
+        behavior: prefersReduced ? "auto" : "smooth",
         block: "nearest",
       });
     }, 20);
@@ -1391,35 +1401,56 @@ export function DynamicForm({
         return false;
       }
 
-      lastSyncedSnapshotRef.current = snapshotBeingSaved;
+      const nextPasswordHint = options.includePasswordMutation
+        ? response.data.passwordHint
+        : passwordHint;
+      const syncedSnapshot =
+        options.includePasswordMutation && nextPasswordHint !== passwordHint
+          ? buildSnapshotString({
+              content,
+              theme,
+              buyerName,
+              buyerWhatsapp,
+              customSlug,
+              passwordHint: nextPasswordHint,
+            })
+          : snapshotBeingSaved;
+      const hasNewerLocalEdits =
+        latestSnapshotRef.current !== snapshotBeingSaved;
+
+      lastSyncedSnapshotRef.current = syncedSnapshot;
       setHasPassword(response.data.hasPassword);
       if (options.includePasswordMutation) {
         setPassword("");
         setClearPassword(false);
-        setPasswordHint(response.data.passwordHint);
+        if (!hasNewerLocalEdits || clearPassword) {
+          setPasswordHint(response.data.passwordHint);
+        }
       }
 
-      if (mode !== "admin") {
-        writeLocalDraftCache(orderCode, {
-          version: 1,
-          updatedAt: Date.now(),
-          syncedToServer: true,
-          content,
-          theme,
-          buyerName,
-          buyerWhatsapp,
-          customSlug,
-          passwordHint: options.includePasswordMutation
-            ? response.data.passwordHint
-            : passwordHint,
+      if (!hasNewerLocalEdits) {
+        if (mode !== "admin") {
+          writeLocalDraftCache(orderCode, {
+            version: 1,
+            updatedAt: Date.now(),
+            syncedToServer: true,
+            content,
+            theme,
+            buyerName,
+            buyerWhatsapp,
+            customSlug,
+            passwordHint: nextPasswordHint,
+          });
+        }
+
+        const savedAtLabel = formatSavedTime(response.data.updatedAt);
+        setAutosaveState({
+          kind: "saved",
+          savedAtLabel,
         });
+      } else {
+        setAutosaveState({ kind: "dirty" });
       }
-
-      const savedAtLabel = formatSavedTime(response.data.updatedAt);
-      setAutosaveState({
-        kind: "saved",
-        savedAtLabel,
-      });
 
       if (options.trigger === "manual") {
         setActionNotice(
@@ -1439,6 +1470,7 @@ export function DynamicForm({
       return true;
     },
     [
+      buildSnapshotString,
       buyerName,
       buyerWhatsapp,
       clearPassword,
@@ -1863,23 +1895,25 @@ export function DynamicForm({
 
         return (
           <fieldset key={field.id} className="space-y-3">
+            <legend className="text-sm font-semibold text-[var(--text)]">
+              {field.label}
+              <span className="ml-1 text-[var(--primary)]" aria-hidden="true">
+                *
+              </span>
+            </legend>
+
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <legend className="text-sm font-semibold text-[var(--text)]">
-                {field.label}
-                <span className="ml-1 text-[var(--primary)]" aria-hidden="true">
-                  *
-                </span>
-              </legend>
-              <span className="text-xs text-[var(--muted)]">
+              {field.helperText ? (
+                <p className="text-xs leading-relaxed text-[var(--muted)]">
+                  {field.helperText}
+                </p>
+              ) : (
+                <span />
+              )}
+              <span className="text-xs font-medium text-[var(--muted)]">
                 {lines.length}/{maxItems} baris
               </span>
             </div>
-
-            {field.helperText ? (
-              <p className="text-xs leading-relaxed text-[var(--muted)]">
-                {field.helperText}
-              </p>
-            ) : null}
 
             <div className="space-y-2.5">
               {lines.map((line, idx) => {
@@ -2924,7 +2958,9 @@ export function DynamicForm({
     return null;
   }
 
-  const isPhotoStepActive = currentStep.id === "foto";
+  const isPhotoStepActive = currentStep.fields.some(
+    (field) => field.type === "photo_gallery",
+  );
   const photoStepField = template.formSteps
     .flatMap((step) => step.fields)
     .find((field) => field.type === "photo_gallery");
@@ -2944,7 +2980,11 @@ export function DynamicForm({
                 className="h-4 w-4 shrink-0 text-[var(--primary)] motion-safe:animate-spin"
                 aria-hidden="true"
               />
-              <span>Menyimpan draf...</span>
+              <span>
+                {isAwaitingPayment
+                  ? "Menyimpan perubahan..."
+                  : "Menyimpan draf..."}
+              </span>
             </>
           ) : autosaveState.kind === "saved" ? (
             <>
@@ -3085,7 +3125,7 @@ export function DynamicForm({
             className="h-2 w-full overflow-hidden rounded-full bg-[var(--border)]"
           >
             <div
-              className="h-full rounded-full bg-[var(--primary)] transition-all duration-300"
+              className="h-full rounded-full bg-[var(--primary)] transition-all duration-300 motion-reduce:transition-none"
               style={{
                 width: `${((safeStepIndex + 1) / visibleSteps.length) * 100}%`,
               }}
