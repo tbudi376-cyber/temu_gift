@@ -192,7 +192,11 @@ function resolveAccessibleGift(
   }
 
   const gift = deps.repo.findGiftBySlugOrPublicId(slug);
-  if (!gift) {
+  if (
+    !gift ||
+    gift.publicId.trim().length === 0 ||
+    gift.orderCode.trim().length === 0
+  ) {
     return {
       ok: false,
       response: errorResponse("NOT_FOUND", "Gift tidak ditemukan."),
@@ -285,6 +289,29 @@ export function handleGetPublicConfig(
   return okResponse(data);
 }
 
+type PasswordProtectionState =
+  | { kind: "none" }
+  | { kind: "protected" }
+  | { kind: "corrupt"; response: ApiResponse<never> };
+
+function inspectPasswordProtection(gift: GiftRecord): PasswordProtectionState {
+  const hasHash = gift.passwordHash.trim().length > 0;
+  const hasSalt = gift.passwordSalt.trim().length > 0;
+  if (hasHash && !hasSalt) {
+    return {
+      kind: "corrupt",
+      response: errorResponse(
+        "INTERNAL",
+        "Konfigurasi kata sandi gift tidak valid.",
+      ),
+    };
+  }
+  if (hasHash && hasSalt) {
+    return { kind: "protected" };
+  }
+  return { kind: "none" };
+}
+
 /**
  * Mengambil data gift aktif. Gift ber-password tanpa unlockToken yang valid
  * hanya mengembalikan metadata aman tanpa konten, foto, atau ID file Drive.
@@ -300,11 +327,14 @@ export function handleGetGift(
   }
 
   const { gift, order } = resolved;
-  const theme = parseThemeSafely(gift.themeJson);
-  const isPasswordProtected =
-    gift.passwordHash.trim().length > 0 && gift.passwordSalt.trim().length > 0;
+  const passwordState = inspectPasswordProtection(gift);
+  if (passwordState.kind === "corrupt") {
+    return passwordState.response;
+  }
 
-  if (isPasswordProtected) {
+  const theme = parseThemeSafely(gift.themeJson);
+
+  if (passwordState.kind === "protected") {
     const secret = readValidatedHmacSecret(deps);
     if (secret === null) {
       return errorResponse(
@@ -344,16 +374,19 @@ export function handleGetGift(
   const assets = deps.repo.findPhotoAssetsByOrderCode(gift.orderCode);
   const photoUrls: Record<string, string> = {};
   for (const asset of assets) {
+    const assetId =
+      typeof asset.assetId === "string" ? asset.assetId.trim() : "";
+    const driveFileId =
+      typeof asset.driveFileId === "string" ? asset.driveFileId.trim() : "";
     if (
+      asset.orderCode === gift.orderCode &&
       asset.kind === "photo" &&
-      typeof asset.assetId === "string" &&
-      asset.assetId.trim().length > 0 &&
-      typeof asset.driveFileId === "string" &&
-      asset.driveFileId.trim().length > 0
+      assetId.length > 0 &&
+      driveFileId.length > 0
     ) {
-      photoUrls[asset.assetId] =
+      photoUrls[assetId] =
         "https://drive.google.com/thumbnail?id=" +
-        encodeURIComponent(asset.driveFileId.trim()) +
+        encodeURIComponent(driveFileId) +
         "&sz=w1600";
     }
   }
@@ -394,8 +427,14 @@ export function handleUnlock(
 ): ApiResponse<{ unlockToken: string; expiresAt: number }> {
   const nowMs = deps.nowMs ? deps.nowMs() : Date.now();
   const password = typeof body.password === "string" ? body.password : "";
-  if (password.trim().length === 0 || password.length > MAX_PASSWORD_LENGTH) {
+  if (password.trim().length === 0) {
     return errorResponse("INVALID_INPUT", "Kata sandi tidak boleh kosong.");
+  }
+  if (password.length > MAX_PASSWORD_LENGTH) {
+    return errorResponse(
+      "INVALID_INPUT",
+      `Kata sandi maksimal ${MAX_PASSWORD_LENGTH} karakter.`,
+    );
   }
 
   const resolved = resolveAccessibleGift(body.slug, deps, nowMs);
@@ -404,10 +443,11 @@ export function handleUnlock(
   }
 
   const { gift } = resolved;
-  if (
-    gift.passwordHash.trim().length === 0 ||
-    gift.passwordSalt.trim().length === 0
-  ) {
+  const passwordState = inspectPasswordProtection(gift);
+  if (passwordState.kind === "corrupt") {
+    return passwordState.response;
+  }
+  if (passwordState.kind === "none") {
     return errorResponse("INVALID_INPUT", "Gift ini tidak memerlukan kata sandi.");
   }
 
@@ -462,11 +502,23 @@ export function handleView(
   const viewerKey =
     typeof body.viewerKey === "string" ? body.viewerKey.trim() : "";
 
-  if (publicId.length === 0 || publicId.length > MAX_SLUG_LENGTH) {
+  if (publicId.length === 0) {
     return errorResponse("INVALID_INPUT", "publicId tidak boleh kosong.");
   }
-  if (viewerKey.length === 0 || viewerKey.length > MAX_SLUG_LENGTH) {
+  if (publicId.length > MAX_SLUG_LENGTH) {
+    return errorResponse(
+      "INVALID_INPUT",
+      `publicId maksimal ${MAX_SLUG_LENGTH} karakter.`,
+    );
+  }
+  if (viewerKey.length === 0) {
     return errorResponse("INVALID_INPUT", "viewerKey tidak boleh kosong.");
+  }
+  if (viewerKey.length > MAX_SLUG_LENGTH) {
+    return errorResponse(
+      "INVALID_INPUT",
+      `viewerKey maksimal ${MAX_SLUG_LENGTH} karakter.`,
+    );
   }
 
   const gift = deps.repo.findGiftBySlugOrPublicId(publicId);

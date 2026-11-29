@@ -706,6 +706,164 @@ describe("handleGetGift", () => {
       expect(noSecretRes.error.code).toBe("INTERNAL");
     }
   });
+
+  it("KEAMANAN (fail-closed): mengembalikan INTERNAL saat passwordHash terisi tetapi passwordSalt kosong tanpa membocorkan konten atau aset", () => {
+    const futureIsoLocal = new Date(BASE_NOW_MS + 10_000_000).toISOString();
+    const { deps, repo } = makeFixture({
+      gifts: [
+        {
+          publicId: "pub_partial_corrupt",
+          orderCode: "TW-PARTIAL1",
+          customSlug: "slug-partial-corrupt",
+          contentJson: makeSampleContentJson(),
+          themeJson: JSON.stringify({ presetId: "rose", motion: "calm" }),
+          passwordHash: "deadbeef1234567890",
+          passwordSalt: "",
+          passwordHint: "Hint",
+          activatedAt: new Date(BASE_NOW_MS - 1000).toISOString(),
+          expiresAt: futureIsoLocal,
+          isSuspended: false,
+          viewCount: 0,
+          firstViewedAt: "",
+          lastViewedAt: "",
+        },
+      ],
+      orders: [
+        {
+          orderCode: "TW-PARTIAL1",
+          templateId: "birthday-story",
+          status: "active",
+          publicId: "pub_partial_corrupt",
+        },
+      ],
+      assets: [
+        {
+          assetId: "ast_rahasia_01",
+          orderCode: "TW-PARTIAL1",
+          kind: "photo",
+          driveFileId: "1DRV_SECRET_PHOTO_ID_XYZ",
+          mime: "image/jpeg",
+          sizeBytes: 120_000,
+        },
+      ],
+    });
+
+    const getRes = handleGetGift({ slug: "slug-partial-corrupt" }, deps);
+    expect(getRes.ok).toBe(false);
+    if (!getRes.ok) {
+      expect(getRes.error.code).toBe("INTERNAL");
+    }
+    const serialized = JSON.stringify(getRes);
+    expect(serialized).not.toContain("Sari Rahmawati");
+    expect(serialized).not.toContain("1DRV_SECRET_PHOTO_ID_XYZ");
+    expect(repo.findPhotoAssetsByOrderCode).toHaveBeenCalledTimes(0);
+
+    const unlockRes = handleUnlock(
+      { slug: "slug-partial-corrupt", password: "apa" },
+      deps,
+    );
+    expect(unlockRes.ok).toBe(false);
+    if (!unlockRes.ok) {
+      expect(unlockRes.error.code).toBe("INTERNAL");
+    }
+  });
+
+  it("mengabaikan aset milik order lain dan menolak gift dengan publicId kosong", () => {
+    const futureIsoLocal = new Date(BASE_NOW_MS + 10_000_000).toISOString();
+    const { deps } = makeFixture({
+      gifts: [
+        {
+          publicId: "pub_valid_1",
+          orderCode: "TW-OWN1",
+          customSlug: "slug-own-assets",
+          contentJson: makeSampleContentJson(),
+          themeJson: "",
+          passwordHash: "",
+          passwordSalt: "",
+          passwordHint: "",
+          activatedAt: new Date(BASE_NOW_MS - 1000).toISOString(),
+          expiresAt: futureIsoLocal,
+          isSuspended: false,
+          viewCount: 0,
+          firstViewedAt: "",
+          lastViewedAt: "",
+        },
+        {
+          publicId: "   ",
+          orderCode: "TW-NOPID",
+          customSlug: "slug-empty-pid",
+          contentJson: makeSampleContentJson(),
+          themeJson: "",
+          passwordHash: "",
+          passwordSalt: "",
+          passwordHint: "",
+          activatedAt: new Date(BASE_NOW_MS - 1000).toISOString(),
+          expiresAt: futureIsoLocal,
+          isSuspended: false,
+          viewCount: 0,
+          firstViewedAt: "",
+          lastViewedAt: "",
+        },
+      ],
+      orders: [
+        { orderCode: "TW-OWN1", templateId: "birthday-story", status: "active", publicId: "pub_valid_1" },
+        { orderCode: "TW-NOPID", templateId: "birthday-story", status: "active", publicId: "" },
+      ],
+      assets: [
+        {
+          assetId: " ast_milik_sendiri ",
+          orderCode: "TW-OWN1",
+          kind: "photo",
+          driveFileId: "1DRV_OWN",
+          mime: "image/jpeg",
+          sizeBytes: 1000,
+        },
+        {
+          assetId: "ast_milik_asing",
+          orderCode: "TW-OTHER",
+          kind: "photo",
+          driveFileId: "1DRV_OTHER",
+          mime: "image/jpeg",
+          sizeBytes: 1000,
+        },
+      ],
+    });
+    // Simulasikan repo yang mengembalikan aset lintas order
+    (deps.repo.findPhotoAssetsByOrderCode as ReturnType<typeof vi.fn>).mockImplementationOnce(
+      () => [
+        {
+          assetId: " ast_milik_sendiri ",
+          orderCode: "TW-OWN1",
+          kind: "photo",
+          driveFileId: "1DRV_OWN",
+          mime: "image/jpeg",
+          sizeBytes: 1000,
+        },
+        {
+          assetId: "ast_milik_asing",
+          orderCode: "TW-OTHER",
+          kind: "photo",
+          driveFileId: "1DRV_OTHER",
+          mime: "image/jpeg",
+          sizeBytes: 1000,
+        },
+      ],
+    );
+
+    const res = handleGetGift({ slug: "slug-own-assets" }, deps);
+    expect(res.ok).toBe(true);
+    if (res.ok && !res.data.locked) {
+      expect(res.data.photoUrls).toEqual({
+        ast_milik_sendiri: "https://drive.google.com/thumbnail?id=1DRV_OWN&sz=w1600",
+      });
+    }
+
+    const emptyPidRes = handleGetGift({ slug: "slug-empty-pid" }, deps);
+    expect(emptyPidRes.ok).toBe(false);
+    if (!emptyPidRes.ok) {
+      expect(emptyPidRes.error.code).toBe("NOT_FOUND");
+    }
+  });
 });
 
 describe("handleUnlock", () => {
