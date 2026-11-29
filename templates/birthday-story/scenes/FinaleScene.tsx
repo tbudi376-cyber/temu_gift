@@ -87,12 +87,12 @@ export function FinaleScene({
   const displayCaption =
     safeActiveIndex === initialPhotoIndex
       ? trimmedPolaroidCaption || trimmedPhotoCaption
-      : trimmedPhotoCaption || trimmedPolaroidCaption;
+      : trimmedPhotoCaption;
 
   const photoAlt =
     safeActiveIndex === initialPhotoIndex
       ? trimmedPolaroidCaption || trimmedPhotoCaption || NEUTRAL_PHOTO_ALT
-      : trimmedPhotoCaption || trimmedPolaroidCaption || NEUTRAL_PHOTO_ALT;
+      : trimmedPhotoCaption || NEUTRAL_PHOTO_ALT;
 
   const easeTuple: [number, number, number, number] = [
     giftTheme.motionConfig.ease[0],
@@ -121,7 +121,7 @@ export function FinaleScene({
             ? { duration: 0.01 }
             : { duration: giftTheme.motionConfig.durationSec, ease: easeTuple }
         }
-        className="font-serif text-3xl font-semibold leading-tight text-[var(--text)] sm:text-4xl"
+        className="break-words font-serif text-3xl font-semibold leading-tight text-[var(--text)] sm:text-4xl"
       >
         {headline}
       </motion.h1>
@@ -172,7 +172,7 @@ export function FinaleScene({
         </div>
 
         {displayCaption ? (
-          <figcaption className="mt-4 px-2 font-script text-xl leading-snug text-[var(--text)] sm:text-2xl">
+          <figcaption className="mt-4 break-words px-2 font-script text-xl leading-snug text-[var(--text)] sm:text-2xl">
             {displayCaption}
           </figcaption>
         ) : null}

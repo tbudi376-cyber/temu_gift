@@ -44,12 +44,12 @@ export function LetterScene({
         className="w-full rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-6 py-7 sm:px-9 sm:py-9"
       >
         <header className="mb-6 border-b border-[var(--border)] pb-4">
-          <p
+          <h1
             id="letter-heading"
             className="text-sm font-medium text-[var(--primary)]"
           >
             Surat untuk {recipientDisplayName}
-          </p>
+          </h1>
         </header>
 
         <div className="space-y-4">
@@ -58,8 +58,8 @@ export function LetterScene({
               key={`letter-p-${index}`}
               className={
                 index === 0
-                  ? "font-serif text-lg leading-relaxed text-[var(--text)] sm:text-[19px]"
-                  : "text-base leading-relaxed text-[var(--text)] sm:text-[17px]"
+                  ? "break-words font-serif text-lg leading-relaxed text-[var(--text)] sm:text-[19px]"
+                  : "break-words text-base leading-relaxed text-[var(--text)] sm:text-[17px]"
               }
             >
               {paragraph}
@@ -69,13 +69,13 @@ export function LetterScene({
 
         {signature ? (
           <footer className="mt-8 pt-2">
-            <p className="font-script text-2xl leading-snug text-[var(--primary)] sm:text-[28px]">
+            <p className="break-words font-script text-2xl leading-snug text-[var(--primary)] sm:text-[28px]">
               {signature}
             </p>
           </footer>
         ) : (
           <footer className="mt-8 pt-2">
-            <p className="text-sm font-medium text-[var(--muted)]">
+            <p className="break-words text-sm font-medium text-[var(--muted)]">
               Dengan hangat, {content.sender.name}
             </p>
           </footer>

@@ -375,6 +375,19 @@ export default function GiftPage() {
     const unlockRes = await giftApi.unlock({ slug, password });
 
     if (!unlockRes.ok) {
+      if (
+        unlockRes.error.code === "EXPIRED" ||
+        unlockRes.error.code === "SUSPENDED" ||
+        unlockRes.error.code === "NOT_FOUND"
+      ) {
+        clearStoredUnlockToken(slug);
+        setPageState({
+          status: "error",
+          code: unlockRes.error.code,
+          message: unlockRes.error.message,
+        });
+        return { ok: true };
+      }
       if (unlockRes.error.code === "RATE_LIMITED") {
         return {
           ok: false,
@@ -417,6 +430,15 @@ export default function GiftPage() {
       return {
         ok: false,
         errorMessage: nextGiftRes.error.message,
+      };
+    }
+
+    if (nextGiftRes.data.locked) {
+      clearStoredUnlockToken(slug);
+      return {
+        ok: false,
+        errorMessage:
+          "Sesi pembuka belum dapat diverifikasi. Silakan masukkan kata sandi sekali lagi.",
       };
     }
 
@@ -487,7 +509,7 @@ export default function GiftPage() {
           <GiftStatusScreen
             icon="not_found"
             title="Gift tidak ditemukan"
-            description="Periksa kembali tautan yang kamu buka—pastikan seluruh alamat tersalin lengkap tanpa ada karakter yang terpotong."
+            description="Periksa kembali tautan yang kamu buka, pastikan seluruh alamat tersalin lengkap tanpa ada karakter yang terpotong."
             showDemoLink
           />
         </ThemeProvider>

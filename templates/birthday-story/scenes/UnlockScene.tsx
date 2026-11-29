@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { motion, useReducedMotion } from "framer-motion";
-import { AlertCircle, Eye, EyeOff, Lock } from "lucide-react";
+import { AlertCircle, Eye, EyeOff, Lock, MailOpen } from "lucide-react";
 import { useGiftTheme } from "@/components/gift/ThemeProvider";
 
 export interface UnlockSubmitResult {
@@ -37,6 +37,12 @@ export function UnlockScene({
   const trimmedHint = hint.trim();
   const trimmedRecipient = recipientName?.trim();
   const displayHeading = heading?.trim() || "Buka Amplop Hadiahmu";
+  const describedByIds = [
+    trimmedHint ? "unlock-hint" : null,
+    errorMessage ? "unlock-error" : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -105,9 +111,12 @@ export function UnlockScene({
         <div className="mb-6 flex flex-col items-center border-b border-[var(--border)] pb-6 text-center">
           <div
             aria-hidden="true"
-            className="mb-4 flex h-12 w-12 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--bg)] text-[var(--primary)]"
+            className="relative mb-4 flex h-14 w-14 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--bg)] text-[var(--primary)]"
           >
-            <Lock className="h-5 w-5" />
+            <MailOpen className="h-6 w-6" />
+            <span className="absolute -right-0.5 -bottom-0.5 flex h-6 w-6 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] text-[var(--primary)]">
+              <Lock className="h-3 w-3" />
+            </span>
           </div>
 
           {trimmedRecipient ? (
@@ -152,7 +161,13 @@ export function UnlockScene({
                 autoComplete="off"
                 placeholder="Ketik kata sandi di sini"
                 aria-invalid={errorMessage !== null}
-                className="min-h-[48px] w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] py-3 pr-13 pl-4 text-base text-[var(--text)] placeholder:text-[var(--muted)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-60"
+                aria-describedby={describedByIds || undefined}
+                className={[
+                  "min-h-[48px] w-full rounded-xl border bg-[var(--bg)] py-3 pr-13 pl-4 text-base text-[var(--text)] placeholder:text-[var(--muted)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-60",
+                  errorMessage
+                    ? "border-[var(--primary)]"
+                    : "border-[var(--muted)]/70",
+                ].join(" ")}
               />
               <button
                 type="button"
@@ -175,7 +190,10 @@ export function UnlockScene({
           </div>
 
           {trimmedHint ? (
-            <p className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-sm leading-relaxed text-[var(--muted)]">
+            <p
+              id="unlock-hint"
+              className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-sm leading-relaxed text-[var(--muted)]"
+            >
               <span className="font-medium text-[var(--text)]">Petunjuk:</span>{" "}
               {trimmedHint}
             </p>
@@ -183,6 +201,7 @@ export function UnlockScene({
 
           {errorMessage ? (
             <div
+              id="unlock-error"
               role="alert"
               aria-live="polite"
               className="flex items-start gap-2.5 rounded-xl border border-[var(--primary)] bg-[var(--bg)] px-3.5 py-3 text-sm leading-relaxed text-[var(--text)]"

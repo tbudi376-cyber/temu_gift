@@ -43,11 +43,16 @@ export function ThemeProvider({
   return (
     <GiftThemeContext.Provider value={resolved}>
       <div
-        style={resolved.cssVars as CSSProperties}
+        style={
+          {
+            ...resolved.cssVars,
+            colorScheme: resolved.preset.isDark ? "dark" : "light",
+          } as CSSProperties
+        }
         data-theme={resolved.preset.id}
         data-motion={resolved.motion}
         className={[
-          "min-h-[100dvh] bg-[var(--bg)] text-[var(--text)] transition-colors duration-300",
+          "min-h-[100dvh] overflow-x-clip bg-[var(--bg)] text-[var(--text)] transition-colors duration-300 selection:bg-[var(--primary)] selection:text-[var(--on-primary)]",
           className,
         ]
           .filter(Boolean)

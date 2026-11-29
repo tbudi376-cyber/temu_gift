@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, Gift, Lock, Palette, Sparkles } from "lucide-react";
+import { ArrowRight, Gift, Lock, MailOpen, Palette } from "lucide-react";
 import { ThemeProvider } from "@/components/gift/ThemeProvider";
 
 export default function HomePage() {
@@ -7,10 +7,10 @@ export default function HomePage() {
     <ThemeProvider theme={{ presetId: "rose", motion: "calm" }}>
       <main className="mx-auto flex min-h-[100dvh] w-full max-w-2xl flex-col justify-center px-5 py-12 sm:px-8">
         <section className="space-y-6">
-          <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-xs font-semibold tracking-wide text-[var(--primary)]">
-            <Gift className="h-3.5 w-3.5" aria-hidden="true" />
+          <p className="inline-flex items-center gap-2 text-sm font-medium text-[var(--primary)]">
+            <Gift className="h-4 w-4" aria-hidden="true" />
             <span>Temu Waktu Gift</span>
-          </div>
+          </p>
 
           <div className="space-y-3">
             <h1 className="font-serif text-3xl font-semibold leading-tight text-[var(--text)] sm:text-4xl">
@@ -62,7 +62,7 @@ export default function HomePage() {
                 aria-hidden="true"
                 className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--bg)] text-[var(--primary)]"
               >
-                <Sparkles className="h-4 w-4" />
+                <MailOpen className="h-4 w-4" />
               </span>
               <div>
                 <h2 className="text-base font-semibold text-[var(--text)]">
@@ -96,7 +96,7 @@ export default function HomePage() {
         </section>
 
         <footer className="mt-8 text-xs text-[var(--muted)]">
-          Temu Waktu Gift — Pemutar Gift &amp; Demo Template Fase 1.
+          Temu Waktu Gift, hadiah digital personal dalam satu tautan.
         </footer>
       </main>
     </ThemeProvider>

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Home,
   Lock,
@@ -46,6 +46,23 @@ export function DemoPlayerClient({ templateId }: DemoPlayerClientProps) {
   const [isToolbarOpen, setIsToolbarOpen] = useState(false);
   const [isLockPreviewActive, setIsLockPreviewActive] = useState(false);
   const [runnerKey, setRunnerKey] = useState(0);
+  const toolbarToggleRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (!isToolbarOpen) {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setIsToolbarOpen(false);
+        toolbarToggleRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isToolbarOpen]);
 
   if (!template) {
     return (
@@ -81,6 +98,7 @@ export function DemoPlayerClient({ templateId }: DemoPlayerClientProps) {
   const handleRestartDemo = () => {
     setIsLockPreviewActive(false);
     setRunnerKey((prev) => prev + 1);
+    setIsToolbarOpen(false);
   };
 
   const handleDemoUnlock = async (
@@ -125,11 +143,11 @@ export function DemoPlayerClient({ templateId }: DemoPlayerClientProps) {
             id="demo-toolbar-panel"
             aria-label="Panel kontrol demo"
             className={[
-              "max-h-[calc(100dvh-6rem)] w-[min(340px,calc(100vw-2rem))] overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 text-[var(--text)]",
-              activePreset.isDark ? "" : "shadow-lg",
-            ]
-              .filter(Boolean)
-              .join(" ")}
+              "max-h-[calc(100dvh-6rem)] w-[min(340px,calc(100vw-2rem))] overflow-y-auto rounded-2xl border bg-[var(--surface)] p-4 text-[var(--text)]",
+              activePreset.isDark
+                ? "border-[var(--muted)]/45 shadow-xl shadow-black/50"
+                : "border-[var(--border)] shadow-lg",
+            ].join(" ")}
           >
             <div className="mb-3 flex items-center justify-between gap-2 border-b border-[var(--border)] pb-2.5">
               <div>
@@ -142,7 +160,10 @@ export function DemoPlayerClient({ templateId }: DemoPlayerClientProps) {
               </div>
               <button
                 type="button"
-                onClick={() => setIsToolbarOpen(false)}
+                onClick={() => {
+                  setIsToolbarOpen(false);
+                  toolbarToggleRef.current?.focus();
+                }}
                 aria-label="Tutup panel kontrol demo"
                 className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-[var(--muted)] transition-colors hover:bg-[var(--bg)] hover:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
               >
@@ -214,7 +235,10 @@ export function DemoPlayerClient({ templateId }: DemoPlayerClientProps) {
               <div className="space-y-2 border-t border-[var(--border)] pt-3">
                 <button
                   type="button"
-                  onClick={() => setIsLockPreviewActive((prev) => !prev)}
+                  onClick={() => {
+                    setIsLockPreviewActive((prev) => !prev);
+                    setIsToolbarOpen(false);
+                  }}
                   aria-pressed={isLockPreviewActive}
                   className={[
                     "inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]",
@@ -255,19 +279,20 @@ export function DemoPlayerClient({ templateId }: DemoPlayerClientProps) {
         ) : null}
 
         <button
+          ref={toolbarToggleRef}
           type="button"
           onClick={() => setIsToolbarOpen((prev) => !prev)}
           aria-expanded={isToolbarOpen}
-          aria-controls="demo-toolbar-panel"
+          aria-controls={isToolbarOpen ? "demo-toolbar-panel" : undefined}
           aria-label={
-            isToolbarOpen ? "Tutup pengaturan demo" : "Buka pengaturan demo"
+            isToolbarOpen ? "Tutup menu Atur Demo" : "Buka menu Atur Demo"
           }
           className={[
-            "inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]",
-            activePreset.isDark ? "" : "shadow-md",
-          ]
-            .filter(Boolean)
-            .join(" ")}
+            "inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-full border bg-[var(--surface)] px-4 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]",
+            activePreset.isDark
+              ? "border-[var(--muted)]/45 shadow-xl shadow-black/50"
+              : "border-[var(--border)] shadow-md",
+          ].join(" ")}
         >
           <SlidersHorizontal
             className="h-4 w-4 text-[var(--primary)]"

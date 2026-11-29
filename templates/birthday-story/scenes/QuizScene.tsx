@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { CheckCircle2, Smile } from "lucide-react";
 import type { BirthdayStoryContent } from "@/templates/birthday-story/schema";
@@ -27,13 +27,26 @@ export function QuizScene({
 
   const [questionIndex, setQuestionIndex] = useState(0);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+  const questionHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const safeQuestionIndex =
+    questions.length > 0 ? Math.min(questionIndex, questions.length - 1) : 0;
+  const prevQuestionIndexRef = useRef(safeQuestionIndex);
+
+  useEffect(() => {
+    if (prevQuestionIndexRef.current !== safeQuestionIndex) {
+      prevQuestionIndexRef.current = safeQuestionIndex;
+      if (safeQuestionIndex > 0) {
+        questionHeadingRef.current?.focus();
+      }
+    }
+  }, [safeQuestionIndex]);
 
   if (questions.length === 0) {
     return (
       <section className="mx-auto flex w-full max-w-lg flex-col items-center px-1 pt-4 pb-20 text-center">
-        <p className="text-base text-[var(--muted)]">
+        <h1 className="text-base text-[var(--muted)]">
           Belum ada pertanyaan kuis di bagian ini.
-        </p>
+        </h1>
         <button
           type="button"
           onClick={onNext}
@@ -45,7 +58,6 @@ export function QuizScene({
     );
   }
 
-  const safeQuestionIndex = Math.min(questionIndex, questions.length - 1);
   const currentQuestion = questions[safeQuestionIndex];
   const isLastQuestion = safeQuestionIndex >= questions.length - 1;
   const hasAnswered = selectedIndex !== null;
@@ -105,12 +117,14 @@ export function QuizScene({
         }
         className="w-full"
       >
-        <h2
+        <h1
+          ref={questionHeadingRef}
           id="quiz-question-heading"
-          className="font-serif text-xl font-semibold leading-snug text-[var(--text)] sm:text-2xl"
+          tabIndex={-1}
+          className="font-serif text-xl font-semibold leading-snug text-[var(--text)] focus:outline-none sm:text-2xl"
         >
           {currentQuestion.q}
-        </h2>
+        </h1>
 
         <div
           role="group"
@@ -128,16 +142,21 @@ export function QuizScene({
               "border-[var(--border)] bg-[var(--bg)] text-[var(--text)]";
 
             if (hasAnswered) {
-              if (isSelected) {
+              if (isSelected && isRightOption) {
                 buttonStyle =
                   "border-[var(--primary)] bg-[var(--primary)] text-[var(--on-primary)]";
                 badgeStyle =
                   "border-[var(--on-primary)]/40 bg-[var(--on-primary)]/15 text-[var(--on-primary)]";
+              } else if (isSelected && !isRightOption) {
+                buttonStyle =
+                  "border-[var(--muted)] bg-[var(--bg)] text-[var(--text)]";
+                badgeStyle =
+                  "border-[var(--muted)] bg-[var(--surface)] text-[var(--text)]";
               } else if (isRightOption) {
                 buttonStyle =
-                  "border-[var(--primary)] bg-[var(--surface)] text-[var(--text)]";
+                  "border-[var(--primary)] bg-[var(--surface)] font-medium text-[var(--text)]";
                 badgeStyle =
-                  "border-[var(--primary)] bg-[var(--bg)] text-[var(--primary)]";
+                  "border-[var(--primary)] bg-[var(--primary)] text-[var(--on-primary)]";
               } else {
                 buttonStyle =
                   "border-[var(--border)] bg-[var(--bg)] text-[var(--muted)]";
@@ -151,7 +170,7 @@ export function QuizScene({
                 key={`option-${safeQuestionIndex}-${optionIdx}`}
                 type="button"
                 onClick={() => handleSelectOption(optionIdx)}
-                disabled={hasAnswered}
+                aria-disabled={hasAnswered}
                 aria-pressed={isSelected}
                 className={[
                   "flex min-h-[48px] w-full items-center gap-3.5 rounded-xl border px-4 py-3 text-left text-base font-normal transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]",

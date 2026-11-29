@@ -47,10 +47,12 @@ export function MusicPlayer({ music, musicTrack }: MusicPlayerProps) {
 function LibraryMusicPlayer({ track }: { track: PublicMusicTrack }) {
   const theme = useGiftTheme();
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const hasMediaErrorRef = useRef(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   useEffect(() => {
+    hasMediaErrorRef.current = false;
     const audioEl = audioRef.current;
     return () => {
       if (audioEl) {
@@ -78,14 +80,23 @@ function LibraryMusicPlayer({ track }: { track: PublicMusicTrack }) {
       setIsPlaying(true);
     } catch {
       setIsPlaying(false);
-      setStatusMessage("Ketuk sekali lagi untuk memutar musik.");
+      if (!hasMediaErrorRef.current && audioEl.error === null) {
+        setStatusMessage("Ketuk sekali lagi untuk memutar musik.");
+      } else {
+        setStatusMessage("Lagu tidak dapat diputar saat ini.");
+      }
     }
   };
 
   const handleAudioError = () => {
+    hasMediaErrorRef.current = true;
     setIsPlaying(false);
     setStatusMessage("Lagu tidak dapat diputar saat ini.");
   };
+
+  const floatingToneClass = theme.preset.isDark
+    ? "border-[var(--muted)]/45 shadow-lg shadow-black/40"
+    : "border-[var(--border)] shadow-md";
 
   return (
     <aside
@@ -97,6 +108,9 @@ function LibraryMusicPlayer({ track }: { track: PublicMusicTrack }) {
         src={track.filePath}
         preload="none"
         loop
+        onLoadedMetadata={() => {
+          hasMediaErrorRef.current = false;
+        }}
         onError={handleAudioError}
         onPause={() => setIsPlaying(false)}
         onPlay={() => setIsPlaying(true)}
@@ -105,7 +119,10 @@ function LibraryMusicPlayer({ track }: { track: PublicMusicTrack }) {
       {statusMessage ? (
         <p
           role="status"
-          className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs text-[var(--muted)]"
+          className={[
+            "rounded-xl border bg-[var(--surface)] px-3 py-1.5 text-xs text-[var(--muted)]",
+            floatingToneClass,
+          ].join(" ")}
         >
           {statusMessage}
         </p>
@@ -121,11 +138,9 @@ function LibraryMusicPlayer({ track }: { track: PublicMusicTrack }) {
             : `Putar musik ${track.title}`
         }
         className={[
-          "inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm font-medium text-[var(--text)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]",
-          theme.preset.isDark ? "" : "shadow-md",
-        ]
-          .filter(Boolean)
-          .join(" ")}
+          "inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-full border bg-[var(--surface)] px-4 py-2 text-sm font-medium text-[var(--text)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]",
+          floatingToneClass,
+        ].join(" ")}
       >
         <span
           aria-hidden="true"
@@ -153,10 +168,30 @@ function EmbedMusicPlayer({
   embedUrl: string;
 }) {
   const theme = useGiftTheme();
+  const toggleButtonRef = useRef<HTMLButtonElement | null>(null);
   const [hasActivatedEmbed, setHasActivatedEmbed] = useState(false);
   const [isPanelOpen, setIsPanelOpen] = useState(false);
 
+  useEffect(() => {
+    if (!isPanelOpen) {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setIsPanelOpen(false);
+        toggleButtonRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isPanelOpen]);
+
   const providerLabel = provider === "spotify" ? "Spotify" : "YouTube";
+  const floatingToneClass = theme.preset.isDark
+    ? "border-[var(--muted)]/45 shadow-lg shadow-black/40"
+    : "border-[var(--border)] shadow-md";
 
   const handleTogglePanel = () => {
     if (!hasActivatedEmbed) {
@@ -174,13 +209,12 @@ function EmbedMusicPlayer({
     >
       {hasActivatedEmbed ? (
         <div
+          id="embed-music-panel"
           className={[
-            "w-full overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-2.5",
-            theme.preset.isDark ? "" : "shadow-lg",
+            "w-full overflow-hidden rounded-2xl border bg-[var(--surface)] p-2.5",
+            floatingToneClass,
             isPanelOpen ? "block" : "hidden",
-          ]
-            .filter(Boolean)
-            .join(" ")}
+          ].join(" ")}
         >
           <div className="mb-2 flex items-center justify-between gap-2 pl-2">
             <span className="text-xs font-medium text-[var(--muted)]">
@@ -188,7 +222,10 @@ function EmbedMusicPlayer({
             </span>
             <button
               type="button"
-              onClick={() => setIsPanelOpen(false)}
+              onClick={() => {
+                setIsPanelOpen(false);
+                toggleButtonRef.current?.focus();
+              }}
               aria-label="Tutup panel pemutar musik"
               className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[var(--text)] transition-colors hover:bg-[var(--bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
             >
@@ -211,20 +248,20 @@ function EmbedMusicPlayer({
       ) : null}
 
       <button
+        ref={toggleButtonRef}
         type="button"
         onClick={handleTogglePanel}
         aria-expanded={isPanelOpen}
+        aria-controls={isPanelOpen ? "embed-music-panel" : undefined}
         aria-label={
           isPanelOpen
             ? `Sembunyikan pemutar ${providerLabel}`
             : `Putar Musik dari ${providerLabel}`
         }
         className={[
-          "inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm font-medium text-[var(--text)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]",
-          theme.preset.isDark ? "" : "shadow-md",
-        ]
-          .filter(Boolean)
-          .join(" ")}
+          "inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-full border bg-[var(--surface)] px-4 py-2 text-sm font-medium text-[var(--text)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]",
+          floatingToneClass,
+        ].join(" ")}
       >
         <span
           aria-hidden="true"

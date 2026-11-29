@@ -30,6 +30,8 @@ export function SceneRunner<TContent = Record<string, unknown>>({
   const shouldReduceMotion = useReducedMotion() ?? false;
   const [currentIndex, setCurrentIndex] = useState(0);
   const firstSceneStartedRef = useRef(false);
+  const mainRef = useRef<HTMLElement | null>(null);
+  const hasInteractedRef = useRef(false);
 
   const enabledScenes = useMemo(
     () => template.scenes.filter((scene) => scene.isEnabled(content)),
@@ -40,6 +42,7 @@ export function SceneRunner<TContent = Record<string, unknown>>({
   const safeIndex =
     totalScenes > 0 ? Math.min(currentIndex, totalScenes - 1) : 0;
   const activeScene = totalScenes > 0 ? enabledScenes[safeIndex] : null;
+  const prevSceneIndexRef = useRef(safeIndex);
 
   useEffect(() => {
     if (!firstSceneStartedRef.current && totalScenes > 0) {
@@ -47,6 +50,22 @@ export function SceneRunner<TContent = Record<string, unknown>>({
       onFirstSceneStart?.();
     }
   }, [totalScenes, onFirstSceneStart]);
+
+  useEffect(() => {
+    if (!hasInteractedRef.current) {
+      prevSceneIndexRef.current = safeIndex;
+      return;
+    }
+    if (prevSceneIndexRef.current === safeIndex) {
+      return;
+    }
+    prevSceneIndexRef.current = safeIndex;
+    window.scrollTo({
+      top: 0,
+      behavior: shouldReduceMotion ? "auto" : "smooth",
+    });
+    mainRef.current?.focus({ preventScroll: true });
+  }, [safeIndex, shouldReduceMotion]);
 
   if (!activeScene) {
     return (
@@ -74,10 +93,12 @@ export function SceneRunner<TContent = Record<string, unknown>>({
   ];
 
   const handleNext = () => {
+    hasInteractedRef.current = true;
     setCurrentIndex((prev) => (prev + 1 < totalScenes ? prev + 1 : prev));
   };
 
   const handleRestart = () => {
+    hasInteractedRef.current = true;
     setCurrentIndex(0);
     onRestart?.();
   };
@@ -101,17 +122,17 @@ export function SceneRunner<TContent = Record<string, unknown>>({
           className="flex items-center gap-1.5"
         >
           {enabledScenes.map((scene, index) => {
-            const isCompletedOrCurrent = index <= safeIndex;
+            const isDone = index < safeIndex;
+            const isCurrent = index === safeIndex;
             return (
               <span
                 key={scene.id}
                 aria-hidden="true"
                 className="h-1 flex-1 rounded-full transition-colors duration-300"
                 style={{
-                  backgroundColor: isCompletedOrCurrent
-                    ? "var(--primary)"
-                    : "var(--border)",
-                  opacity: index === safeIndex ? 1 : isCompletedOrCurrent ? 0.65 : 0.7,
+                  backgroundColor:
+                    isDone || isCurrent ? "var(--primary)" : "var(--muted)",
+                  opacity: isDone ? 1 : isCurrent ? 1 : 0.38,
                 }}
               />
             );
@@ -119,7 +140,11 @@ export function SceneRunner<TContent = Record<string, unknown>>({
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-xl flex-1 flex-col justify-center px-5 py-6">
+      <main
+        ref={mainRef}
+        tabIndex={-1}
+        className="mx-auto flex w-full max-w-xl flex-1 flex-col justify-center px-5 pt-6 pb-28 focus:outline-none"
+      >
         <AnimatePresence mode="wait">
           <motion.div
             key={activeScene.id}

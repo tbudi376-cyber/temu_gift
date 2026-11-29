@@ -17,8 +17,12 @@ export function IntroScene({
   const lines = content.scenes.intro.lines;
   const recipientDisplayName =
     content.recipient.nickname.trim() || content.recipient.name.trim();
+  const firstNonEmptyIndex = lines.findIndex((line) => line.trim().length > 0);
+  const primaryLineIndex = firstNonEmptyIndex >= 0 ? firstNonEmptyIndex : 0;
 
-  const [revealedCount, setRevealedCount] = useState(1);
+  const [revealedCount, setRevealedCount] = useState(() =>
+    Math.min(lines.length, primaryLineIndex + 1),
+  );
 
   const effectiveVisibleCount = shouldReduceMotion
     ? lines.length
@@ -55,9 +59,15 @@ export function IntroScene({
     theme.motionConfig.ease[3],
   ];
 
+  const handleRevealAll = () => {
+    if (!allRevealed) {
+      setRevealedCount(lines.length);
+    }
+  };
+
   return (
     <section
-      aria-labelledby="intro-recipient-greeting"
+      aria-labelledby="intro-main-heading"
       className="mx-auto flex w-full max-w-lg flex-col items-center px-1 pt-4 pb-20 text-center"
     >
       <p
@@ -67,8 +77,17 @@ export function IntroScene({
         Untuk {recipientDisplayName}
       </p>
 
-      <div className="w-full space-y-4">
-        {lines.slice(0, effectiveVisibleCount).map((line, index) => {
+      <div
+        aria-live="polite"
+        onClick={handleRevealAll}
+        className={[
+          "w-full space-y-4",
+          allRevealed ? "" : "cursor-pointer",
+        ]
+          .filter(Boolean)
+          .join(" ")}
+      >
+        {lines.map((line, index) => {
           if (line.trim().length === 0) {
             return (
               <div
@@ -79,11 +98,24 @@ export function IntroScene({
             );
           }
 
+          const isRevealed = index < effectiveVisibleCount;
+          const isPrimaryLine = index === primaryLineIndex;
+          const LineComponent = isPrimaryLine ? motion.h1 : motion.p;
+
           return (
-            <motion.p
+            <LineComponent
               key={`line-${index}`}
-              initial={shouldReduceMotion ? false : { opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
+              id={isPrimaryLine ? "intro-main-heading" : undefined}
+              aria-hidden={!isRevealed ? true : undefined}
+              initial={
+                isPrimaryLine && !shouldReduceMotion
+                  ? { opacity: 0, y: 10 }
+                  : false
+              }
+              animate={{
+                opacity: isRevealed ? 1 : 0,
+                y: isRevealed ? 0 : shouldReduceMotion ? 0 : 8,
+              }}
               transition={
                 shouldReduceMotion
                   ? { duration: 0.01 }
@@ -93,13 +125,13 @@ export function IntroScene({
                     }
               }
               className={
-                index === 0
+                isPrimaryLine
                   ? "font-serif text-2xl font-semibold leading-snug text-[var(--text)] sm:text-3xl"
                   : "font-serif text-xl leading-relaxed text-[var(--text)] sm:text-2xl"
               }
             >
               {line}
-            </motion.p>
+            </LineComponent>
           );
         })}
       </div>
