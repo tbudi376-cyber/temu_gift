@@ -8,6 +8,36 @@ export const UNLOCK_RATE_LIMIT = {
   windowSec: 15 * 60,
 } as const;
 
+export const CREATE_ORDER_RATE_LIMIT = {
+  limit: 20,
+  windowSec: 60 * 60,
+} as const;
+
+export const UPLOAD_PHOTO_RATE_LIMIT = {
+  limit: 40,
+  windowSec: 60 * 60,
+} as const;
+
+export const UPLOAD_PAYMENT_PROOF_RATE_LIMIT = {
+  limit: 10,
+  windowSec: 60 * 60,
+} as const;
+
+export const TRACK_PER_CODE_RATE_LIMIT = {
+  limit: 10,
+  windowSec: 10 * 60,
+} as const;
+
+export const TRACK_GLOBAL_RATE_LIMIT = {
+  limit: 60,
+  windowSec: 10 * 60,
+} as const;
+
+export const CHECK_SLUG_RATE_LIMIT = {
+  limit: 60,
+  windowSec: 10 * 60,
+} as const;
+
 export const VIEW_DEDUPE_WINDOW_SEC = 30 * 60;
 export const PUBLIC_CONFIG_CACHE_TTL_SEC = 5 * 60;
 

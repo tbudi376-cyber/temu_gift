@@ -1,10 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
   type CacheStore,
+  CHECK_SLUG_RATE_LIMIT,
   checkAndConsumeRateLimit,
   checkAndMarkViewDedupe,
+  CREATE_ORDER_RATE_LIMIT,
   PUBLIC_CONFIG_CACHE_TTL_SEC,
+  TRACK_GLOBAL_RATE_LIMIT,
+  TRACK_PER_CODE_RATE_LIMIT,
   UNLOCK_RATE_LIMIT,
+  UPLOAD_PAYMENT_PROOF_RATE_LIMIT,
+  UPLOAD_PHOTO_RATE_LIMIT,
   VIEW_DEDUPE_WINDOW_SEC,
 } from "../src/core/ratelimit";
 
@@ -41,6 +47,18 @@ describe("konstanta rate limit & cache TTL", () => {
     expect(UNLOCK_RATE_LIMIT).toEqual({ limit: 5, windowSec: 15 * 60 });
     expect(VIEW_DEDUPE_WINDOW_SEC).toBe(30 * 60);
     expect(PUBLIC_CONFIG_CACHE_TTL_SEC).toBe(5 * 60);
+  });
+
+  it("mendefinisikan konstanta rate limit Fase 2 sesuai ARCHITECTURE.md §6", () => {
+    expect(CREATE_ORDER_RATE_LIMIT).toEqual({ limit: 20, windowSec: 60 * 60 });
+    expect(UPLOAD_PHOTO_RATE_LIMIT).toEqual({ limit: 40, windowSec: 60 * 60 });
+    expect(UPLOAD_PAYMENT_PROOF_RATE_LIMIT).toEqual({
+      limit: 10,
+      windowSec: 60 * 60,
+    });
+    expect(TRACK_PER_CODE_RATE_LIMIT).toEqual({ limit: 10, windowSec: 10 * 60 });
+    expect(TRACK_GLOBAL_RATE_LIMIT).toEqual({ limit: 60, windowSec: 10 * 60 });
+    expect(CHECK_SLUG_RATE_LIMIT).toEqual({ limit: 60, windowSec: 10 * 60 });
   });
 });
 

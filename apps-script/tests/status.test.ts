@@ -3,6 +3,8 @@ import {
   canTransition,
   evaluateGiftAccess,
   getAllowedTransitions,
+  isDraftExpired,
+  isEditableOrderStatus,
   isOrderStatus,
   ORDER_STATUSES,
   type OrderStatus,
@@ -230,5 +232,56 @@ describe("evaluateGiftAccess", () => {
         expiresAt: "2099-01-01T00:00:00.000Z",
       }),
     ).toEqual({ allowed: true });
+  });
+});
+
+describe("isEditableOrderStatus", () => {
+  it("mengembalikan true hanya untuk status draft, awaiting_payment, dan rejected", () => {
+    expect(isEditableOrderStatus("draft")).toBe(true);
+    expect(isEditableOrderStatus("awaiting_payment")).toBe(true);
+    expect(isEditableOrderStatus("rejected")).toBe(true);
+  });
+
+  it("mengembalikan false untuk in_review, active, expired, deleted, dan status tidak dikenal", () => {
+    expect(isEditableOrderStatus("in_review")).toBe(false);
+    expect(isEditableOrderStatus("active")).toBe(false);
+    expect(isEditableOrderStatus("expired")).toBe(false);
+    expect(isEditableOrderStatus("deleted")).toBe(false);
+    expect(isEditableOrderStatus("")).toBe(false);
+    expect(isEditableOrderStatus("unknown")).toBe(false);
+    expect(isEditableOrderStatus(null as unknown as string)).toBe(false);
+  });
+});
+
+describe("isDraftExpired", () => {
+  const NOW = Date.UTC(2026, 5, 1, 12, 0, 0);
+  const FUTURE = new Date(NOW + 86_400_000).toISOString();
+  const PAST = new Date(NOW - 1_000).toISOString();
+  const EXACT_NOW = new Date(NOW).toISOString();
+
+  it("mengembalikan false bila status draft atau awaiting_payment masih berlaku atau draftExpiresAt kosong", () => {
+    expect(isDraftExpired("draft", FUTURE, NOW)).toBe(false);
+    expect(isDraftExpired("awaiting_payment", FUTURE, NOW)).toBe(false);
+    expect(isDraftExpired("draft", "", NOW)).toBe(false);
+    expect(isDraftExpired("awaiting_payment", "   ", NOW)).toBe(false);
+  });
+
+  it("mengembalikan true bila status draft atau awaiting_payment melewati atau tepat pada draftExpiresAt", () => {
+    expect(isDraftExpired("draft", PAST, NOW)).toBe(true);
+    expect(isDraftExpired("awaiting_payment", PAST, NOW)).toBe(true);
+    expect(isDraftExpired("draft", EXACT_NOW, NOW)).toBe(true);
+    expect(isDraftExpired("awaiting_payment", EXACT_NOW, NOW)).toBe(true);
+  });
+
+  it("bersifat fail-closed (true) bila draftExpiresAt tidak kosong tetapi tidak valid (NaN) pada draft/awaiting_payment", () => {
+    expect(isDraftExpired("draft", "bukan-tanggal", NOW)).toBe(true);
+    expect(isDraftExpired("awaiting_payment", "invalid-date", NOW)).toBe(true);
+  });
+
+  it("tidak menandai status selain draft dan awaiting_payment sebagai draft expired", () => {
+    for (const status of ["rejected", "in_review", "active", "expired", "deleted"]) {
+      expect(isDraftExpired(status, PAST, NOW)).toBe(false);
+      expect(isDraftExpired(status, "bukan-tanggal", NOW)).toBe(false);
+    }
   });
 });

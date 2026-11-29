@@ -18,6 +18,11 @@ export const ORDER_STATUSES: readonly OrderStatus[] = [
 ] as const;
 
 const ORDER_STATUS_SET = new Set<string>(ORDER_STATUSES);
+const EDITABLE_ORDER_STATUS_SET = new Set<string>([
+  "draft",
+  "awaiting_payment",
+  "rejected",
+]);
 
 const ALLOWED_TRANSITIONS: Record<OrderStatus, readonly OrderStatus[]> = {
   draft: ["awaiting_payment", "deleted"],
@@ -99,4 +104,31 @@ export function evaluateGiftAccess(input: {
   }
 
   return { allowed: true };
+}
+
+/**
+ * Mengembalikan true hanya untuk status order yang masih boleh diubah pembeli.
+ */
+export function isEditableOrderStatus(status: string): boolean {
+  return typeof status === "string" && EDITABLE_ORDER_STATUS_SET.has(status);
+}
+
+/**
+ * Memeriksa apakah draf / order menunggu bayar telah melewati batas kedaluwarsa.
+ * Bersifat fail-closed bila draftExpiresAt terisi tetapi gagal di-parse sebagai tanggal.
+ */
+export function isDraftExpired(
+  status: string,
+  draftExpiresAt: string,
+  nowMs = Date.now(),
+): boolean {
+  if (status !== "draft" && status !== "awaiting_payment") {
+    return false;
+  }
+  const trimmed = typeof draftExpiresAt === "string" ? draftExpiresAt.trim() : "";
+  if (trimmed.length === 0) {
+    return false;
+  }
+  const expiresMs = Date.parse(trimmed);
+  return Number.isNaN(expiresMs) || expiresMs <= nowMs;
 }
