@@ -2,13 +2,13 @@ import { gasRandomBytes, getHmacSecret } from "./auth";
 import { generateRandomToken } from "./core/codes";
 import type { BirthdayStoryGiftContent } from "./core/gift-validation";
 import type {
-  AssetRecord,
+  AssetFullRecord,
   GiftRecord,
-  GiftRepository,
   MusicTrackRecord,
-  OrderRecord,
+  OrderFullRecord,
   TemplateRecord,
 } from "./core/handlers";
+import type { OrderRepository } from "./core/order-handlers";
 import {
   DEFAULT_SETTINGS_ROWS,
   DEFAULT_TEMPLATES_ROWS,
@@ -111,6 +111,154 @@ function readTabDataRows(
     return [];
   }
   return sheet.getRange(2, 1, lastRow - 1, colCount).getValues();
+}
+
+function getRequiredSheet(
+  ss: GoogleAppsScript.Spreadsheet.Spreadsheet,
+  tabName: string,
+): GoogleAppsScript.Spreadsheet.Sheet {
+  const sheet = ss.getSheetByName(tabName);
+  if (!sheet) {
+    throw new Error(`Tab ${tabName} tidak ditemukan di Spreadsheet.`);
+  }
+  return sheet;
+}
+
+function withScriptLock<T>(timeoutMs: number, fn: () => T): T {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(timeoutMs)) {
+    throw new Error("SERVER_BUSY");
+  }
+  try {
+    return fn();
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function applyDefinedPatch<T extends object>(base: T, patch: Partial<T>): T {
+  const out = { ...base };
+  for (const [key, value] of Object.entries(patch) as [
+    keyof T,
+    T[keyof T] | undefined,
+  ][]) {
+    if (value !== undefined) {
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
+function rowToOrderFullRecord(row: unknown[]): OrderFullRecord {
+  return {
+    orderCode: cellToString(row[0]),
+    templateId: cellToString(row[1]),
+    status: cellToString(row[2]),
+    manageTokenHash: cellToString(row[3]),
+    buyerName: cellToString(row[4]),
+    buyerWhatsapp: cellToString(row[5]),
+    priceIdr: Math.max(0, cellToInt(row[6], 0)),
+    paymentProofFileId: cellToString(row[7]),
+    paidAt: cellToString(row[8]),
+    reviewedAt: cellToString(row[9]),
+    rejectReason: cellToString(row[10]),
+    acceptedTermsAt: cellToString(row[11]),
+    draftExpiresAt: cellToString(row[12]),
+    createdAt: cellToString(row[13]),
+    updatedAt: cellToString(row[14]),
+    publicId: cellToString(row[15]),
+    driveFolderId: cellToString(row[16]),
+    adminPreviewLink: cellToString(row[17]),
+  };
+}
+
+function orderFullRecordToRow(
+  order: OrderFullRecord,
+): (string | number | boolean)[] {
+  return [
+    order.orderCode,
+    order.templateId,
+    order.status,
+    order.manageTokenHash,
+    order.buyerName,
+    order.buyerWhatsapp,
+    order.priceIdr,
+    order.paymentProofFileId,
+    order.paidAt,
+    order.reviewedAt,
+    order.rejectReason,
+    order.acceptedTermsAt,
+    order.draftExpiresAt,
+    order.createdAt,
+    order.updatedAt,
+    order.publicId,
+    order.driveFolderId,
+    order.adminPreviewLink,
+  ];
+}
+
+function rowToGiftRecord(row: unknown[]): GiftRecord {
+  return {
+    publicId: cellToString(row[0]),
+    orderCode: cellToString(row[1]),
+    customSlug: cellToString(row[2]),
+    contentJson: cellToString(row[3]),
+    themeJson: cellToString(row[4]),
+    passwordHash: cellToString(row[5]),
+    passwordSalt: cellToString(row[6]),
+    passwordHint: cellToString(row[7]),
+    activatedAt: cellToString(row[8]),
+    expiresAt: cellToString(row[9]),
+    isSuspended: cellToBoolean(row[10]),
+    viewCount: Math.max(0, cellToInt(row[11], 0)),
+    firstViewedAt: cellToString(row[12]),
+    lastViewedAt: cellToString(row[13]),
+  };
+}
+
+function giftRecordToRow(gift: GiftRecord): (string | number | boolean)[] {
+  return [
+    gift.publicId,
+    gift.orderCode,
+    gift.customSlug,
+    gift.contentJson,
+    gift.themeJson,
+    gift.passwordHash,
+    gift.passwordSalt,
+    gift.passwordHint,
+    gift.activatedAt,
+    gift.expiresAt,
+    gift.isSuspended,
+    gift.viewCount,
+    gift.firstViewedAt,
+    gift.lastViewedAt,
+  ];
+}
+
+function rowToAssetFullRecord(row: unknown[]): AssetFullRecord {
+  return {
+    assetId: cellToString(row[0]),
+    orderCode: cellToString(row[1]),
+    kind: cellToString(row[2]),
+    driveFileId: cellToString(row[3]),
+    mime: cellToString(row[4]),
+    sizeBytes: Math.max(0, cellToInt(row[5], 0)),
+    createdAt: cellToString(row[6]),
+  };
+}
+
+function assetFullRecordToRow(
+  asset: AssetFullRecord,
+): (string | number | boolean)[] {
+  return [
+    asset.assetId,
+    asset.orderCode,
+    asset.kind,
+    asset.driveFileId,
+    asset.mime,
+    asset.sizeBytes,
+    asset.createdAt,
+  ];
 }
 
 export function getSpreadsheet(): GoogleAppsScript.Spreadsheet.Spreadsheet {
@@ -246,7 +394,7 @@ export function setupDatabase(): SetupDatabaseReport {
   }
 }
 
-export function createSheetsRepository(): GiftRepository {
+export function createSheetsRepository(): OrderRepository {
   let cachedSpreadsheet: GoogleAppsScript.Spreadsheet.Spreadsheet | null = null;
   const resolveSpreadsheet = () => {
     if (!cachedSpreadsheet) {
@@ -337,6 +485,7 @@ export function createSheetsRepository(): GiftRepository {
       if (target.length === 0) {
         return null;
       }
+      const targetLower = target.toLowerCase();
       const rows = readTabDataRows(
         resolveSpreadsheet(),
         "Gifts",
@@ -349,31 +498,85 @@ export function createSheetsRepository(): GiftRepository {
           continue;
         }
         const customSlug = cellToString(row[2]);
-        if (publicId !== target && customSlug !== target) {
+        if (
+          publicId !== target &&
+          customSlug.toLowerCase() !== targetLower
+        ) {
           continue;
         }
-        return {
-          publicId,
-          orderCode,
-          customSlug,
-          contentJson: cellToString(row[3]),
-          themeJson: cellToString(row[4]),
-          passwordHash: cellToString(row[5]),
-          passwordSalt: cellToString(row[6]),
-          passwordHint: cellToString(row[7]),
-          activatedAt: cellToString(row[8]),
-          expiresAt: cellToString(row[9]),
-          isSuspended: cellToBoolean(row[10]),
-          viewCount: Math.max(0, cellToInt(row[11], 0)),
-          firstViewedAt: cellToString(row[12]),
-          lastViewedAt: cellToString(row[13]),
-        };
+        return rowToGiftRecord(row);
       }
       return null;
     },
 
-    findOrderByCode(orderCode: string): OrderRecord | null {
-      const target = orderCode.trim();
+    findGiftByOrderCode(orderCode: string): GiftRecord | null {
+      const target = orderCode.trim().toUpperCase();
+      if (target.length === 0) {
+        return null;
+      }
+      const rows = readTabDataRows(
+        resolveSpreadsheet(),
+        "Gifts",
+        GIFTS_COL_COUNT,
+      );
+      for (const row of rows) {
+        const rowOrderCode = cellToString(row[1]);
+        if (rowOrderCode.length === 0 || rowOrderCode.toUpperCase() !== target) {
+          continue;
+        }
+        return rowToGiftRecord(row);
+      }
+      return null;
+    },
+
+    findGiftByCustomSlug(slug: string): GiftRecord | null {
+      const target = slug.trim().toLowerCase();
+      if (target.length === 0) {
+        return null;
+      }
+
+      const ss = resolveSpreadsheet();
+      const giftRows = readTabDataRows(ss, "Gifts", GIFTS_COL_COUNT);
+      let orderStatusByCode: Map<string, string> | null = null;
+
+      for (const row of giftRows) {
+        const orderCode = cellToString(row[1]);
+        if (orderCode.length === 0) {
+          continue;
+        }
+        const publicId = cellToString(row[0]);
+        const customSlug = cellToString(row[2]);
+        const matchesPublicId =
+          publicId.length > 0 && publicId.toLowerCase() === target;
+        const matchesCustomSlug =
+          customSlug.length > 0 && customSlug.toLowerCase() === target;
+        if (!matchesPublicId && !matchesCustomSlug) {
+          continue;
+        }
+
+        if (orderStatusByCode === null) {
+          orderStatusByCode = new Map<string, string>();
+          const orderRows = readTabDataRows(ss, "Orders", ORDERS_COL_COUNT);
+          for (const oRow of orderRows) {
+            const code = cellToString(oRow[0]).toUpperCase();
+            if (code.length > 0) {
+              orderStatusByCode.set(code, cellToString(oRow[2]));
+            }
+          }
+        }
+
+        if (orderStatusByCode.get(orderCode.toUpperCase()) === "deleted") {
+          continue;
+        }
+
+        return rowToGiftRecord(row);
+      }
+
+      return null;
+    },
+
+    findOrderByCode(orderCode: string): OrderFullRecord | null {
+      const target = orderCode.trim().toUpperCase();
       if (target.length === 0) {
         return null;
       }
@@ -384,21 +587,16 @@ export function createSheetsRepository(): GiftRepository {
       );
       for (const row of rows) {
         const rowOrderCode = cellToString(row[0]);
-        if (rowOrderCode.length === 0 || rowOrderCode !== target) {
+        if (rowOrderCode.length === 0 || rowOrderCode.toUpperCase() !== target) {
           continue;
         }
-        return {
-          orderCode: rowOrderCode,
-          templateId: cellToString(row[1]),
-          status: cellToString(row[2]),
-          publicId: cellToString(row[15]),
-        };
+        return rowToOrderFullRecord(row);
       }
       return null;
     },
 
-    findPhotoAssetsByOrderCode(orderCode: string): AssetRecord[] {
-      const target = orderCode.trim();
+    findPhotoAssetsByOrderCode(orderCode: string): AssetFullRecord[] {
+      const target = orderCode.trim().toUpperCase();
       if (target.length === 0) {
         return [];
       }
@@ -407,30 +605,283 @@ export function createSheetsRepository(): GiftRepository {
         "Assets",
         ASSETS_COL_COUNT,
       );
-      const out: AssetRecord[] = [];
+      const out: AssetFullRecord[] = [];
       for (const row of rows) {
-        const assetId = cellToString(row[0]);
-        const rowOrderCode = cellToString(row[1]);
-        const kind = cellToString(row[2]);
-        const driveFileId = cellToString(row[3]);
+        const asset = rowToAssetFullRecord(row);
         if (
-          assetId.length === 0 ||
-          rowOrderCode !== target ||
-          kind !== "photo" ||
-          driveFileId.length === 0
+          asset.assetId.length === 0 ||
+          asset.orderCode.toUpperCase() !== target ||
+          asset.kind !== "photo" ||
+          asset.driveFileId.length === 0
         ) {
           continue;
         }
-        out.push({
-          assetId,
-          orderCode: rowOrderCode,
-          kind,
-          driveFileId,
-          mime: cellToString(row[4]),
-          sizeBytes: Math.max(0, cellToInt(row[5], 0)),
-        });
+        out.push(asset);
       }
       return out;
+    },
+
+    findAssetById(assetId: string): AssetFullRecord | null {
+      const target = assetId.trim();
+      if (target.length === 0) {
+        return null;
+      }
+      const rows = readTabDataRows(
+        resolveSpreadsheet(),
+        "Assets",
+        ASSETS_COL_COUNT,
+      );
+      for (const row of rows) {
+        const asset = rowToAssetFullRecord(row);
+        if (asset.assetId === target) {
+          return asset;
+        }
+      }
+      return null;
+    },
+
+    createOrderWithGift(input: {
+      order: OrderFullRecord;
+      gift: GiftRecord;
+    }): void {
+      withScriptLock(10_000, () => {
+        const ss = resolveSpreadsheet();
+        const ordersSheet = getRequiredSheet(ss, "Orders");
+        const giftsSheet = getRequiredSheet(ss, "Gifts");
+
+        const orderNextRow = Math.max(1, ordersSheet.getLastRow()) + 1;
+        ordersSheet
+          .getRange(orderNextRow, 1, 1, ORDERS_COL_COUNT)
+          .setValues([orderFullRecordToRow(input.order)]);
+
+        const giftNextRow = Math.max(1, giftsSheet.getLastRow()) + 1;
+        giftsSheet
+          .getRange(giftNextRow, 1, 1, GIFTS_COL_COUNT)
+          .setValues([giftRecordToRow(input.gift)]);
+      });
+    },
+
+    updateOrderAndGift(input: {
+      orderCode: string;
+      orderPatch?: Partial<OrderFullRecord>;
+      giftPatch?: Partial<GiftRecord>;
+    }): void {
+      const targetCode = input.orderCode.trim().toUpperCase();
+      if (targetCode.length === 0) {
+        throw new Error("orderCode tidak boleh kosong.");
+      }
+
+      withScriptLock(10_000, () => {
+        const ss = resolveSpreadsheet();
+        const hasOrderPatch =
+          input.orderPatch !== undefined &&
+          Object.keys(input.orderPatch).length > 0;
+        const hasGiftPatch =
+          input.giftPatch !== undefined &&
+          Object.keys(input.giftPatch).length > 0;
+
+        let ordersSheet: GoogleAppsScript.Spreadsheet.Sheet | null = null;
+        let orderRowIndex = -1;
+        let nextOrderRow: (string | number | boolean)[] | null = null;
+
+        if (hasOrderPatch && input.orderPatch) {
+          ordersSheet = getRequiredSheet(ss, "Orders");
+          const lastOrderRow = ordersSheet.getLastRow();
+          const orderRows =
+            lastOrderRow > 1
+              ? ordersSheet
+                  .getRange(2, 1, lastOrderRow - 1, ORDERS_COL_COUNT)
+                  .getValues()
+              : [];
+          for (let i = 0; i < orderRows.length; i += 1) {
+            if (cellToString(orderRows[i][0]).toUpperCase() === targetCode) {
+              orderRowIndex = i + 2;
+              const current = rowToOrderFullRecord(orderRows[i]);
+              const merged = applyDefinedPatch(current, {
+                ...input.orderPatch,
+                orderCode: current.orderCode,
+              });
+              nextOrderRow = orderFullRecordToRow(merged);
+              break;
+            }
+          }
+          if (orderRowIndex < 2 || !nextOrderRow) {
+            throw new Error("Order tidak ditemukan saat memperbarui Orders.");
+          }
+        }
+
+        let giftsSheet: GoogleAppsScript.Spreadsheet.Sheet | null = null;
+        let giftRowIndex = -1;
+        let nextGiftRow: (string | number | boolean)[] | null = null;
+
+        if (hasGiftPatch && input.giftPatch) {
+          giftsSheet = getRequiredSheet(ss, "Gifts");
+          const lastGiftRow = giftsSheet.getLastRow();
+          const giftRows =
+            lastGiftRow > 1
+              ? giftsSheet
+                  .getRange(2, 1, lastGiftRow - 1, GIFTS_COL_COUNT)
+                  .getValues()
+              : [];
+          for (let j = 0; j < giftRows.length; j += 1) {
+            if (cellToString(giftRows[j][1]).toUpperCase() === targetCode) {
+              giftRowIndex = j + 2;
+              const current = rowToGiftRecord(giftRows[j]);
+              const merged = applyDefinedPatch(current, {
+                ...input.giftPatch,
+                orderCode: current.orderCode,
+              });
+              nextGiftRow = giftRecordToRow(merged);
+              break;
+            }
+          }
+          if (giftRowIndex < 2 || !nextGiftRow) {
+            throw new Error("Gift tidak ditemukan saat memperbarui Gifts.");
+          }
+        }
+
+        if (ordersSheet && orderRowIndex >= 2 && nextOrderRow) {
+          ordersSheet
+            .getRange(orderRowIndex, 1, 1, ORDERS_COL_COUNT)
+            .setValues([nextOrderRow]);
+        }
+        if (giftsSheet && giftRowIndex >= 2 && nextGiftRow) {
+          giftsSheet
+            .getRange(giftRowIndex, 1, 1, GIFTS_COL_COUNT)
+            .setValues([nextGiftRow]);
+        }
+      });
+    },
+
+    addAssetRecord(asset: AssetFullRecord): void {
+      withScriptLock(10_000, () => {
+        const assetsSheet = getRequiredSheet(resolveSpreadsheet(), "Assets");
+        const nextRow = Math.max(1, assetsSheet.getLastRow()) + 1;
+        assetsSheet
+          .getRange(nextRow, 1, 1, ASSETS_COL_COUNT)
+          .setValues([assetFullRecordToRow(asset)]);
+      });
+    },
+
+    deleteAssetRecord(assetId: string): boolean {
+      const target = assetId.trim();
+      return withScriptLock(10_000, () => {
+        if (target.length === 0) {
+          return false;
+        }
+        const assetsSheet = resolveSpreadsheet().getSheetByName("Assets");
+        if (!assetsSheet) {
+          return false;
+        }
+        const lastRow = assetsSheet.getLastRow();
+        if (lastRow <= 1) {
+          return false;
+        }
+        const rows = assetsSheet
+          .getRange(2, 1, lastRow - 1, ASSETS_COL_COUNT)
+          .getValues();
+        for (let i = 0; i < rows.length; i += 1) {
+          if (cellToString(rows[i][0]) === target) {
+            assetsSheet.deleteRow(i + 2);
+            return true;
+          }
+        }
+        return false;
+      });
+    },
+
+    setOrderDriveFolderId(
+      orderCode: string,
+      driveFolderId: string,
+      updatedAt: string,
+    ): void {
+      const targetCode = orderCode.trim().toUpperCase();
+      if (targetCode.length === 0) {
+        throw new Error("orderCode tidak boleh kosong.");
+      }
+      withScriptLock(10_000, () => {
+        const ordersSheet = getRequiredSheet(resolveSpreadsheet(), "Orders");
+        const lastRow = ordersSheet.getLastRow();
+        const rows =
+          lastRow > 1
+            ? ordersSheet
+                .getRange(2, 1, lastRow - 1, ORDERS_COL_COUNT)
+                .getValues()
+            : [];
+        for (let i = 0; i < rows.length; i += 1) {
+          if (cellToString(rows[i][0]).toUpperCase() === targetCode) {
+            const current = rowToOrderFullRecord(rows[i]);
+            const next: OrderFullRecord = {
+              ...current,
+              driveFolderId,
+              updatedAt,
+            };
+            ordersSheet
+              .getRange(i + 2, 1, 1, ORDERS_COL_COUNT)
+              .setValues([orderFullRecordToRow(next)]);
+            return;
+          }
+        }
+        throw new Error("Order tidak ditemukan saat menyimpan folder Drive.");
+      });
+    },
+
+    recordPaymentProofAndSubmitReview(input: {
+      orderCode: string;
+      asset: AssetFullRecord;
+      paymentProofFileId: string;
+      paidAt: string;
+      updatedAt: string;
+    }): void {
+      const targetCode = input.orderCode.trim().toUpperCase();
+      if (targetCode.length === 0) {
+        throw new Error("orderCode tidak boleh kosong.");
+      }
+
+      withScriptLock(10_000, () => {
+        const ss = resolveSpreadsheet();
+        const ordersSheet = getRequiredSheet(ss, "Orders");
+        const assetsSheet = getRequiredSheet(ss, "Assets");
+
+        const lastOrderRow = ordersSheet.getLastRow();
+        const orderRows =
+          lastOrderRow > 1
+            ? ordersSheet
+                .getRange(2, 1, lastOrderRow - 1, ORDERS_COL_COUNT)
+                .getValues()
+            : [];
+
+        let orderRowIndex = -1;
+        let nextOrderRow: (string | number | boolean)[] | null = null;
+        for (let i = 0; i < orderRows.length; i += 1) {
+          if (cellToString(orderRows[i][0]).toUpperCase() === targetCode) {
+            orderRowIndex = i + 2;
+            const current = rowToOrderFullRecord(orderRows[i]);
+            const next: OrderFullRecord = {
+              ...current,
+              status: "in_review",
+              paymentProofFileId: input.paymentProofFileId,
+              paidAt: input.paidAt,
+              updatedAt: input.updatedAt,
+            };
+            nextOrderRow = orderFullRecordToRow(next);
+            break;
+          }
+        }
+
+        if (orderRowIndex < 2 || !nextOrderRow) {
+          throw new Error("Order tidak ditemukan saat mencatat bukti bayar.");
+        }
+
+        const nextAssetRow = Math.max(1, assetsSheet.getLastRow()) + 1;
+        assetsSheet
+          .getRange(nextAssetRow, 1, 1, ASSETS_COL_COUNT)
+          .setValues([assetFullRecordToRow(input.asset)]);
+
+        ordersSheet
+          .getRange(orderRowIndex, 1, 1, ORDERS_COL_COUNT)
+          .setValues([nextOrderRow]);
+      });
     },
 
     incrementGiftViewCount(publicId: string, nowIso: string): number {
@@ -439,12 +890,7 @@ export function createSheetsRepository(): GiftRepository {
         return 0;
       }
 
-      const lock = LockService.getScriptLock();
-      if (!lock.tryLock(10_000)) {
-        throw new Error("SERVER_BUSY");
-      }
-
-      try {
+      return withScriptLock(10_000, () => {
         const giftsSheet = resolveSpreadsheet().getSheetByName("Gifts");
         if (!giftsSheet) {
           return 0;
@@ -476,9 +922,7 @@ export function createSheetsRepository(): GiftRepository {
           return nextCount;
         }
         return 0;
-      } finally {
-        lock.releaseLock();
-      }
+      });
     },
   };
 }

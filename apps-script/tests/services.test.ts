@@ -20,6 +20,7 @@ interface MockSheetState {
     numCols: number;
     values: CellValue[][];
   }>;
+  deleteRowCalls: number[];
 }
 
 function createMockSheet(name: string, initialRows: CellValue[][] = []): MockSheetState {
@@ -29,6 +30,7 @@ function createMockSheet(name: string, initialRows: CellValue[][] = []): MockShe
     frozenRows: 0,
     getValuesCalls: 0,
     setValuesCalls: [],
+    deleteRowCalls: [],
   };
 }
 
@@ -40,6 +42,13 @@ function makeGasSheetAdapter(state: MockSheetState) {
       state.rows.reduce((max, row) => Math.max(max, row.length), 0),
     setFrozenRows: (rows: number) => {
       state.frozenRows = rows;
+    },
+    deleteRow: (rowPosition: number) => {
+      state.deleteRowCalls.push(rowPosition);
+      if (rowPosition >= 1 && rowPosition <= state.rows.length) {
+        state.rows.splice(rowPosition - 1, 1);
+      }
+      return makeGasSheetAdapter(state);
     },
     getRange: (row: number, col: number, numRows = 1, numCols = 1) => ({
       getValues: () => {
@@ -71,17 +80,82 @@ function makeGasSheetAdapter(state: MockSheetState) {
   };
 }
 
+interface MockDriveFileState {
+  id: string;
+  name: string;
+  mimeType: string;
+  bytes: number[];
+  sharingHistory: Array<{ access: string; permission: string }>;
+  removed: boolean;
+}
+
+interface MockDriveFolderState {
+  id: string;
+  name: string;
+  trashed: boolean;
+  folders: Map<string, MockDriveFolderState>;
+  files: MockDriveFileState[];
+  sharingHistory: Array<{ access: string; permission: string }>;
+}
+
+const DRIVE_ACCESS = {
+  ANYONE_WITH_LINK: "ANYONE_WITH_LINK",
+  PRIVATE: "PRIVATE",
+  ANYONE: "ANYONE",
+  DOMAIN: "DOMAIN",
+} as const;
+
+const DRIVE_PERMISSION = {
+  VIEW: "VIEW",
+  NONE: "NONE",
+  EDIT: "EDIT",
+  COMMENT: "COMMENT",
+} as const;
+
+function encodeBase64(bytes: readonly number[]): string {
+  const alphabet =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  let out = "";
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b0 = bytes[i];
+    const has1 = i + 1 < bytes.length;
+    const has2 = i + 2 < bytes.length;
+    const b1 = has1 ? bytes[i + 1] : 0;
+    const b2 = has2 ? bytes[i + 2] : 0;
+    out += alphabet[(b0 >> 2) & 0x3f];
+    out += alphabet[((b0 & 0x03) << 4) | ((b1 >> 4) & 0x0f)];
+    out += has1 ? alphabet[((b1 & 0x0f) << 2) | ((b2 >> 6) & 0x03)] : "=";
+    out += has2 ? alphabet[b2 & 0x3f] : "=";
+  }
+  return out;
+}
+
+const VALID_JPEG_BYTES = [
+  0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01,
+];
+const VALID_PNG_BYTES = [
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+];
+const VALID_JPEG_BASE64 = encodeBase64(VALID_JPEG_BYTES);
+const VALID_PNG_BASE64 = encodeBase64(VALID_PNG_BYTES);
+
 function setupGasGlobals(opts?: {
   scriptProperties?: Record<string, string>;
   lockAcquired?: boolean;
   sheets?: Record<string, MockSheetState>;
   cacheThrowOnPut?: boolean;
   cacheNull?: boolean;
+  urlFetchHandler?: (url: string, params?: Record<string, unknown>) => {
+    getResponseCode: () => number;
+    getContentText: () => string;
+  };
+  driveRemoveHandler?: (fileId: string) => void;
 }) {
   const props = { ...(opts?.scriptProperties ?? {}) };
   const sheets = opts?.sheets ?? {};
   const cacheMap = new Map<string, { value: string; ttl: number }>();
   let uuidCounter = 0;
+  let driveIdCounter = 0;
 
   const lockObj = {
     tryLock: vi.fn(() => opts?.lockAcquired ?? true),
@@ -103,10 +177,87 @@ function setupGasGlobals(opts?: {
     getSheets: () => Object.values(sheets).map((s) => makeGasSheetAdapter(s)),
   };
 
-  const rootFolder = {
-    getName: () => "Temu Waktu Gift",
-    getId: () => "mock-root-folder",
-  };
+  const folderById = new Map<string, MockDriveFolderState>();
+  const fileById = new Map<string, MockDriveFileState>();
+
+  function makeFolderState(id: string, name: string): MockDriveFolderState {
+    const state: MockDriveFolderState = {
+      id,
+      name,
+      trashed: false,
+      folders: new Map(),
+      files: [],
+      sharingHistory: [],
+    };
+    folderById.set(id, state);
+    return state;
+  }
+
+  const rootFolderState = makeFolderState("mock-root-folder", "Temu Waktu Gift");
+
+  function wrapDriveFile(state: MockDriveFileState) {
+    return {
+      getId: () => state.id,
+      getName: () => state.name,
+      setSharing: vi.fn((access: string, permission: string) => {
+        state.sharingHistory.push({ access, permission });
+      }),
+    };
+  }
+
+  function wrapDriveFolder(state: MockDriveFolderState): Record<string, unknown> {
+    return {
+      getName: () => state.name,
+      getId: () => state.id,
+      isTrashed: () => state.trashed,
+      getFoldersByName: vi.fn((childName: string) => {
+        const found = state.folders.get(childName);
+        let consumed = false;
+        return {
+          hasNext: () => Boolean(found) && !consumed,
+          next: () => {
+            if (!found || consumed) {
+              throw new Error("No next folder");
+            }
+            consumed = true;
+            return wrapDriveFolder(found);
+          },
+        };
+      }),
+      createFolder: vi.fn((childName: string) => {
+        driveIdCounter += 1;
+        const child = makeFolderState(`drv-fld-${driveIdCounter}`, childName);
+        state.folders.set(childName, child);
+        return wrapDriveFolder(child);
+      }),
+      createFile: vi.fn(
+        (blob: { getBytes?: () => number[]; getContentType?: () => string; getName?: () => string }) => {
+          driveIdCounter += 1;
+          const fileState: MockDriveFileState = {
+            id: `drv-file-${driveIdCounter}`,
+            name: blob.getName?.() ?? "file",
+            mimeType: blob.getContentType?.() ?? "application/octet-stream",
+            bytes: blob.getBytes?.() ?? [],
+            sharingHistory: [],
+            removed: false,
+          };
+          state.files.push(fileState);
+          fileById.set(fileState.id, fileState);
+          return wrapDriveFile(fileState);
+        },
+      ),
+      setSharing: vi.fn((access: string, permission: string) => {
+        state.sharingHistory.push({ access, permission });
+      }),
+    };
+  }
+
+  const rootFolder = wrapDriveFolder(rootFolderState);
+  const newBlobCalls: Array<{
+    data: number[] | string;
+    contentType?: string;
+    name?: string;
+  }> = [];
 
   const globalAny = globalThis as Record<string, unknown>;
 
@@ -121,6 +272,17 @@ function setupGasGlobals(opts?: {
       uuidCounter += 1;
       return `00000000-0000-4000-8000-${String(uuidCounter).padStart(12, "0")}`;
     },
+    newBlob: vi.fn(
+      (data: number[] | string, contentType?: string, name?: string) => {
+        const snapshot = Array.isArray(data) ? [...data] : data;
+        newBlobCalls.push({ data: snapshot, contentType, name });
+        return {
+          getBytes: () => (Array.isArray(snapshot) ? snapshot : []),
+          getContentType: () => contentType ?? "application/octet-stream",
+          getName: () => name ?? "blob",
+        };
+      },
+    ),
   };
 
   globalAny.LockService = {
@@ -133,12 +295,58 @@ function setupGasGlobals(opts?: {
   };
 
   globalAny.DriveApp = {
-    getFolderById: vi.fn(() => rootFolder),
-    getFoldersByName: vi.fn(() => ({
-      hasNext: () => false,
-      next: () => rootFolder,
-    })),
+    Access: DRIVE_ACCESS,
+    Permission: DRIVE_PERMISSION,
+    getFolderById: vi.fn((id: string) => {
+      const existing = folderById.get(id);
+      if (existing) {
+        return wrapDriveFolder(existing);
+      }
+      if (id === "folder-abc") {
+        return rootFolder;
+      }
+      throw new Error(`Folder not found: ${id}`);
+    }),
+    getFoldersByName: vi.fn((name: string) => {
+      const matches = name === rootFolderState.name ? [] : [];
+      let idx = 0;
+      return {
+        hasNext: () => idx < matches.length,
+        next: () => {
+          idx += 1;
+          return rootFolder;
+        },
+      };
+    }),
     createFolder: vi.fn(() => rootFolder),
+  };
+
+  globalAny.Drive = {
+    Files: {
+      remove: vi.fn((fileId: string) => {
+        if (opts?.driveRemoveHandler) {
+          opts.driveRemoveHandler(fileId);
+          return;
+        }
+        const f = fileById.get(fileId);
+        if (!f || f.removed) {
+          throw new Error(`File not found: ${fileId}`);
+        }
+        f.removed = true;
+      }),
+    },
+  };
+
+  globalAny.UrlFetchApp = {
+    fetch: vi.fn((url: string, params?: Record<string, unknown>) => {
+      if (opts?.urlFetchHandler) {
+        return opts.urlFetchHandler(url, params);
+      }
+      return {
+        getResponseCode: () => 200,
+        getContentText: () => JSON.stringify({ success: true }),
+      };
+    }),
   };
 
   globalAny.CacheService = {
@@ -170,7 +378,18 @@ function setupGasGlobals(opts?: {
     log: vi.fn(),
   };
 
-  return { props, sheets, cacheMap, lockObj, spreadsheetObj, rootFolder };
+  return {
+    props,
+    sheets,
+    cacheMap,
+    lockObj,
+    spreadsheetObj,
+    rootFolder,
+    rootFolderState,
+    folderById,
+    fileById,
+    newBlobCalls,
+  };
 }
 
 function createEmptyDbSheets(): Record<string, MockSheetState> {
@@ -181,7 +400,7 @@ function createEmptyDbSheets(): Record<string, MockSheetState> {
   return sheets;
 }
 
-describe("Integrasi Layanan Apps Script (Task 7)", () => {
+describe("Integrasi Layanan Apps Script (Fase 1 & Fase 2)", () => {
   beforeEach(() => {
     vi.resetModules();
   });
@@ -193,6 +412,8 @@ describe("Integrasi Layanan Apps Script (Task 7)", () => {
     delete globalAny.LockService;
     delete globalAny.SpreadsheetApp;
     delete globalAny.DriveApp;
+    delete globalAny.Drive;
+    delete globalAny.UrlFetchApp;
     delete globalAny.CacheService;
     delete globalAny.ContentService;
     delete globalAny.Logger;
@@ -339,7 +560,21 @@ describe("Integrasi Layanan Apps Script (Task 7)", () => {
         orderCode: "TW-OLD12345",
         templateId: "birthday-story",
         status: "active",
+        manageTokenHash: "",
+        buyerName: "",
+        buyerWhatsapp: "",
+        priceIdr: 35000,
+        paymentProofFileId: "",
+        paidAt: "",
+        reviewedAt: "",
+        rejectReason: "",
+        acceptedTermsAt: "",
+        draftExpiresAt: "",
+        createdAt: "",
+        updatedAt: "",
         publicId: "pidlegacy0001",
+        driveFolderId: "",
+        adminPreviewLink: "",
       });
 
       expect(repo.findPhotoAssetsByOrderCode("TW-OLD12345")).toEqual([
@@ -350,6 +585,7 @@ describe("Integrasi Layanan Apps Script (Task 7)", () => {
           driveFileId: "drv_ok_1",
           mime: "image/jpeg",
           sizeBytes: 2048,
+          createdAt: "",
         },
       ]);
     });
@@ -478,13 +714,13 @@ describe("Integrasi Layanan Apps Script (Task 7)", () => {
       const repo = createSheetsRepository();
       const openOrder = repo.findOrderByCode("TW-DEMO0001");
       const lockedOrder = repo.findOrderByCode("TW-DEMO0002");
-      expect(openOrder).toEqual({
+      expect(openOrder).toMatchObject({
         orderCode: "TW-DEMO0001",
         templateId: "birthday-story",
         status: "active",
         publicId: "demo-sari-bimo",
       });
-      expect(lockedOrder).toEqual({
+      expect(lockedOrder).toMatchObject({
         orderCode: "TW-DEMO0002",
         templateId: "birthday-story",
         status: "active",
@@ -524,7 +760,7 @@ describe("Integrasi Layanan Apps Script (Task 7)", () => {
   });
 
   describe("Code.ts — doGet, doPost, CacheService", () => {
-    it("doGet ?action=ping mengembalikan phase: 1 dan menolak action lain", async () => {
+    it("doGet ?action=ping mengembalikan phase: 2 dan menolak action lain", async () => {
       setupGasGlobals();
       const { doGet } = await import("../src/Code");
 
@@ -532,7 +768,7 @@ describe("Integrasi Layanan Apps Script (Task 7)", () => {
         doGet({ parameter: { action: "ping" } } as unknown as GoogleAppsScript.Events.DoGet).getContent(),
       );
       expect(pingOut.ok).toBe(true);
-      expect(pingOut.data.phase).toBe(1);
+      expect(pingOut.data.phase).toBe(2);
       expect(pingOut.data.method).toBe("GET");
 
       const badOut = JSON.parse(
@@ -572,7 +808,7 @@ describe("Integrasi Layanan Apps Script (Task 7)", () => {
 
       const pingRes = post({ action: "ping" });
       expect(pingRes.ok).toBe(true);
-      expect(pingRes.data.phase).toBe(1);
+      expect(pingRes.data.phase).toBe(2);
 
       const cfgRes = post({ action: "getPublicConfig" });
       expect(cfgRes.ok).toBe(true);
@@ -614,7 +850,7 @@ describe("Integrasi Layanan Apps Script (Task 7)", () => {
         ok: false,
         error: {
           code: "INVALID_INPUT",
-          message: "Action tidak dikenali pada Fase 1.",
+          message: "Action tidak dikenali.",
         },
       });
     });
@@ -693,6 +929,854 @@ describe("Integrasi Layanan Apps Script (Task 7)", () => {
       expect((globalAny.Logger as { log: ReturnType<typeof vi.fn> }).log).toHaveBeenCalledWith(
         "RATE_LIMITED: pesan internal palsu",
       );
+    });
+  });
+
+  describe("turnstile.ts — verifyTurnstileToken & createTurnstileVerifier", () => {
+    it("melakukan bypass (true) saat TURNSTILE_SECRET kosong tanpa memanggil UrlFetchApp", async () => {
+      setupGasGlobals({ scriptProperties: {} });
+      const { verifyTurnstileToken, createTurnstileVerifier } = await import(
+        "../src/turnstile"
+      );
+
+      expect(verifyTurnstileToken("")).toBe(true);
+      expect(verifyTurnstileToken("token-apapun")).toBe(true);
+      expect(createTurnstileVerifier().verify("")).toEqual({ ok: true });
+      expect(
+        (globalThis as unknown as { UrlFetchApp: { fetch: ReturnType<typeof vi.fn> } }).UrlFetchApp
+          .fetch,
+      ).not.toHaveBeenCalled();
+    });
+
+    it("fail-closed (false) saat TURNSTILE_SECRET aktif namun token kosong atau UrlFetchApp gagal/success:false", async () => {
+      setupGasGlobals({
+        scriptProperties: { TURNSTILE_SECRET: "turnstile-secret-uji" },
+        urlFetchHandler: () => ({
+          getResponseCode: () => 200,
+          getContentText: () => JSON.stringify({ success: false }),
+        }),
+      });
+      const { verifyTurnstileToken } = await import("../src/turnstile");
+
+      // Token kosong -> fail-closed tanpa fetch
+      expect(verifyTurnstileToken("   ")).toBe(false);
+      const fetchMock = (
+        globalThis as unknown as { UrlFetchApp: { fetch: ReturnType<typeof vi.fn> } }
+      ).UrlFetchApp.fetch;
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      // Respons success: false -> fail-closed
+      expect(verifyTurnstileToken("tok-invalid")).toBe(false);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      // UrlFetchApp melempar error jaringan -> fail-closed
+      setupGasGlobals({
+        scriptProperties: { TURNSTILE_SECRET: "turnstile-secret-uji" },
+        urlFetchHandler: () => {
+          throw new Error("Network timeout");
+        },
+      });
+      expect(verifyTurnstileToken("tok-net-err")).toBe(false);
+    });
+
+    it("mengembalikan true saat TURNSTILE_SECRET aktif dan UrlFetchApp mengembalikan success:true", async () => {
+      setupGasGlobals({
+        scriptProperties: { TURNSTILE_SECRET: "turnstile-secret-uji" },
+        urlFetchHandler: () => ({
+          getResponseCode: () => 200,
+          getContentText: () => JSON.stringify({ success: true }),
+        }),
+      });
+      const { verifyTurnstileToken, createTurnstileVerifier } = await import(
+        "../src/turnstile"
+      );
+
+      expect(verifyTurnstileToken("tok-valid-123")).toBe(true);
+      expect(createTurnstileVerifier().verify("tok-valid-123")).toEqual({ ok: true });
+      const fetchMock = (
+        globalThis as unknown as { UrlFetchApp: { fetch: ReturnType<typeof vi.fn> } }
+      ).UrlFetchApp.fetch;
+      expect(fetchMock).toHaveBeenCalledWith(
+        "https://challenges.cloudflare.com/turnstile/v0/siteverify",
+        expect.objectContaining({
+          method: "post",
+          payload: {
+            secret: "turnstile-secret-uji",
+            response: "tok-valid-123",
+          },
+        }),
+      );
+    });
+  });
+
+  describe("drive.ts — createDriveOrderStore", () => {
+    it("saveOrderPhoto membuat/memakai orders/<orderCode>, mengonversi byte bertanda, dan setSharing ANYONE_WITH_LINK VIEW", async () => {
+      const env = setupGasGlobals();
+      const { createDriveOrderStore } = await import("../src/drive");
+      const drive = createDriveOrderStore();
+
+      const first = drive.saveOrderPhoto({
+        orderCode: "TW-ABCD2345",
+        filename: "ast_1-foto.jpg",
+        mime: "image/jpeg",
+        bytes: new Uint8Array(VALID_JPEG_BYTES),
+      });
+
+      expect(first.driveFileId).toBeTruthy();
+      expect(first.folderId).toBeTruthy();
+
+      const ordersParent = env.rootFolderState.folders.get("orders");
+      expect(ordersParent).toBeDefined();
+      expect(ordersParent?.sharingHistory).toEqual([]);
+      expect(env.rootFolderState.sharingHistory).toEqual([]);
+
+      const orderFolder = ordersParent?.folders.get("TW-ABCD2345");
+      expect(orderFolder).toBeDefined();
+      expect(orderFolder?.id).toBe(first.folderId);
+      expect(orderFolder?.sharingHistory).toContainEqual({
+        access: DRIVE_ACCESS.ANYONE_WITH_LINK,
+        permission: DRIVE_PERMISSION.VIEW,
+      });
+
+      const savedFile = env.fileById.get(first.driveFileId);
+      expect(savedFile?.sharingHistory).toContainEqual({
+        access: DRIVE_ACCESS.ANYONE_WITH_LINK,
+        permission: DRIVE_PERMISSION.VIEW,
+      });
+
+      // Verifikasi signed-byte conversion (-128..127) untuk Utilities.newBlob
+      expect(env.newBlobCalls).toHaveLength(1);
+      const blobBytes = env.newBlobCalls[0].data as number[];
+      expect(blobBytes.every((b) => Number.isInteger(b) && b >= -128 && b <= 127)).toBe(true);
+      expect(blobBytes.map((b) => b & 0xff)).toEqual(VALID_JPEG_BYTES);
+
+      // Unggahan kedua dengan existingFolderId memakai folder yang sama
+      const second = drive.saveOrderPhoto({
+        orderCode: "TW-ABCD2345",
+        existingFolderId: first.folderId,
+        filename: "ast_2-foto.png",
+        mime: "image/png",
+        bytes: new Uint8Array(VALID_PNG_BYTES),
+      });
+      expect(second.folderId).toBe(first.folderId);
+      expect(orderFolder?.files).toHaveLength(2);
+    });
+
+    it("savePaymentProof menyimpan ke payment-proofs/ dengan PRIVATE NONE pada folder dan file", async () => {
+      const env = setupGasGlobals();
+      const { createDriveOrderStore } = await import("../src/drive");
+      const drive = createDriveOrderStore();
+
+      const res = drive.savePaymentProof({
+        orderCode: "TW-ABCD2345",
+        filename: "TW-ABCD2345-bukti.png",
+        mime: "image/png",
+        bytes: new Uint8Array(VALID_PNG_BYTES),
+      });
+
+      expect(res.driveFileId).toBeTruthy();
+      const proofsFolder = env.rootFolderState.folders.get("payment-proofs");
+      expect(proofsFolder).toBeDefined();
+      expect(proofsFolder?.sharingHistory).toEqual([
+        { access: DRIVE_ACCESS.PRIVATE, permission: DRIVE_PERMISSION.NONE },
+      ]);
+
+      const proofFile = env.fileById.get(res.driveFileId);
+      expect(proofFile?.sharingHistory).toEqual([
+        { access: DRIVE_ACCESS.PRIVATE, permission: DRIVE_PERMISSION.NONE },
+      ]);
+    });
+
+    it("removeFilePermanently memanggil Drive.Files.remove dan aman pada 404 tetapi melempar error non-404", async () => {
+      const env = setupGasGlobals();
+      const { createDriveOrderStore } = await import("../src/drive");
+      const drive = createDriveOrderStore();
+
+      const saved = drive.saveOrderPhoto({
+        orderCode: "TW-ABCD2345",
+        filename: "ast_del-foto.jpg",
+        mime: "image/jpeg",
+        bytes: new Uint8Array(VALID_JPEG_BYTES),
+      });
+
+      drive.removeFilePermanently(saved.driveFileId);
+      expect(env.fileById.get(saved.driveFileId)?.removed).toBe(true);
+
+      // Panggil ulang (sudah terhapus / 404) -> tidak melempar error
+      expect(() => drive.removeFilePermanently(saved.driveFileId)).not.toThrow();
+
+      // Error non-404 -> tetap dilempar
+      setupGasGlobals({
+        driveRemoveHandler: () => {
+          throw new Error("503 Service Unavailable");
+        },
+      });
+      expect(() => drive.removeFilePermanently("any-id")).toThrow(/503/);
+    });
+  });
+
+  describe("sheets.ts — Fase 2 OrderRepository (LockService, batch, findGiftByCustomSlug)", () => {
+    it("findGiftByCustomSlug mencocokkan custom_slug DAN public_id (case-insensitive), termasuk demo, dan mengabaikan order deleted", async () => {
+      const sheets = createEmptyDbSheets();
+      sheets.Orders.rows.push(
+        [
+          "TW-DEMO0001",
+          "birthday-story",
+          "active",
+          "",
+          "Pembuat Demo",
+          "",
+          0,
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "demo-sari-bimo",
+          "",
+          "",
+        ],
+        [
+          "TW-DELETED1",
+          "birthday-story",
+          "deleted",
+          "hash",
+          "",
+          "",
+          35000,
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "pid-terhapus",
+          "",
+          "",
+        ],
+        [
+          "TW-ACTV2345",
+          "birthday-story",
+          "draft",
+          "hash2",
+          "Dina",
+          "628123",
+          35000,
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+        ],
+      );
+      sheets.Gifts.rows.push(
+        [
+          "demo-sari-bimo",
+          "TW-DEMO0001",
+          "demo-sari-bimo",
+          "{}",
+          "{}",
+          "",
+          "",
+          "",
+          "",
+          "",
+          false,
+          0,
+          "",
+          "",
+        ],
+        [
+          "pid-terhapus",
+          "TW-DELETED1",
+          "slug-sudah-dihapus",
+          "{}",
+          "{}",
+          "",
+          "",
+          "",
+          "",
+          "",
+          false,
+          0,
+          "",
+          "",
+        ],
+        [
+          "",
+          "TW-ACTV2345",
+          "dina-ultah-k7p2",
+          "{}",
+          "{}",
+          "",
+          "",
+          "",
+          "",
+          "",
+          false,
+          0,
+          "",
+          "",
+        ],
+        [
+          "pubonly99999",
+          "TW-ACTV2345",
+          "",
+          "{}",
+          "{}",
+          "",
+          "",
+          "",
+          "",
+          "",
+          false,
+          0,
+          "",
+          "",
+        ],
+      );
+
+      setupGasGlobals({ sheets });
+      const { createSheetsRepository } = await import("../src/sheets");
+      const repo = createSheetsRepository();
+
+      // Cocok demo via public_id / custom_slug (case-insensitive & trimmed)
+      expect(repo.findGiftByCustomSlug("  DEMO-SARI-BIMO ")?.orderCode).toBe("TW-DEMO0001");
+      // Cocok draf via custom_slug
+      expect(repo.findGiftByCustomSlug("Dina-Ultah-K7P2")?.orderCode).toBe("TW-ACTV2345");
+      // Cocok via public_id meski custom_slug kosong
+      expect(repo.findGiftByCustomSlug("PUBONLY99999")?.publicId).toBe("pubonly99999");
+      // Order berstatus deleted harus diabaikan (baik lewat custom_slug maupun public_id)
+      expect(repo.findGiftByCustomSlug("slug-sudah-dihapus")).toBeNull();
+      expect(repo.findGiftByCustomSlug("pid-terhapus")).toBeNull();
+
+      // Jika baris deleted mendahului baris aktif/draf dengan slug sama, tetap temukan baris non-deleted
+      sheets.Gifts.rows.push([
+        "",
+        "TW-ACTV2345",
+        "slug-sudah-dihapus",
+        "{}",
+        "{}",
+        "",
+        "",
+        "",
+        "",
+        "",
+        false,
+        0,
+        "",
+        "",
+      ]);
+      expect(repo.findGiftByCustomSlug("slug-sudah-dihapus")?.orderCode).toBe("TW-ACTV2345");
+
+      // Slug kosong
+      expect(repo.findGiftByCustomSlug("   ")).toBeNull();
+      // findGiftByOrderCode
+      expect(repo.findGiftByOrderCode("TW-ACTV2345")?.customSlug).toBe("dina-ultah-k7p2");
+    });
+
+    it("releaseLock tetap dipanggil di blok finally walau operasi tulis melempar error", async () => {
+      const sheets = createEmptyDbSheets();
+      const { lockObj } = setupGasGlobals({ sheets, lockAcquired: true });
+      const { createSheetsRepository } = await import("../src/sheets");
+      const repo = createSheetsRepository();
+
+      expect(() =>
+        repo.updateOrderAndGift({
+          orderCode: "TW-NOTEXIST",
+          orderPatch: { buyerName: "A" },
+        }),
+      ).toThrow();
+      expect(lockObj.tryLock).toHaveBeenCalledTimes(1);
+      expect(lockObj.releaseLock).toHaveBeenCalledTimes(1);
+    });
+
+    it("mendukung CRUD Order/Gift/Asset dengan batch getValues/setValues, deleteRow, dan LockService", async () => {
+      const sheets = createEmptyDbSheets();
+      const { lockObj } = setupGasGlobals({ sheets, lockAcquired: true });
+      const { createSheetsRepository } = await import("../src/sheets");
+      const repo = createSheetsRepository();
+
+      repo.createOrderWithGift({
+        order: {
+          orderCode: "TW-ABCD2345",
+          templateId: "birthday-story",
+          status: "draft",
+          manageTokenHash: "hash-awal",
+          buyerName: "",
+          buyerWhatsapp: "",
+          priceIdr: 35000,
+          paymentProofFileId: "",
+          paidAt: "",
+          reviewedAt: "",
+          rejectReason: "",
+          acceptedTermsAt: "",
+          draftExpiresAt: "2026-12-06T00:00:00.000Z",
+          createdAt: "2026-11-29T00:00:00.000Z",
+          updatedAt: "2026-11-29T00:00:00.000Z",
+          publicId: "",
+          driveFolderId: "",
+          adminPreviewLink: "",
+        },
+        gift: {
+          publicId: "",
+          orderCode: "TW-ABCD2345",
+          customSlug: "",
+          contentJson: '{"recipient":{"name":""}}',
+          themeJson: '{"presetId":"rose","motion":"calm"}',
+          passwordHash: "",
+          passwordSalt: "",
+          passwordHint: "",
+          activatedAt: "",
+          expiresAt: "",
+          isSuspended: false,
+          viewCount: 0,
+          firstViewedAt: "",
+          lastViewedAt: "",
+        },
+      });
+      expect(lockObj.tryLock).toHaveBeenCalledTimes(1);
+      expect(lockObj.releaseLock).toHaveBeenCalledTimes(1);
+      expect(sheets.Orders.setValuesCalls).toHaveLength(1);
+      expect(sheets.Gifts.setValuesCalls).toHaveLength(1);
+
+      repo.setOrderDriveFolderId("TW-ABCD2345", "fld_123", "2026-11-29T01:00:00.000Z");
+      expect(repo.findOrderByCode("TW-ABCD2345")?.driveFolderId).toBe("fld_123");
+
+      repo.updateOrderAndGift({
+        orderCode: "TW-ABCD2345",
+        orderPatch: {
+          buyerName: "Dina",
+          buyerWhatsapp: "6281234567890",
+          updatedAt: "2026-11-29T02:00:00.000Z",
+        },
+        giftPatch: {
+          customSlug: "dina-ultah-2026",
+          passwordHint: "Bulan lahir",
+        },
+      });
+      expect(repo.findOrderByCode("TW-ABCD2345")?.manageTokenHash).toBe("hash-awal");
+      expect(repo.findOrderByCode("TW-ABCD2345")?.buyerName).toBe("Dina");
+      expect(repo.findGiftByOrderCode("TW-ABCD2345")?.customSlug).toBe("dina-ultah-2026");
+
+      repo.addAssetRecord({
+        assetId: "ast_photo1",
+        orderCode: "TW-ABCD2345",
+        kind: "photo",
+        driveFileId: "drv_p1",
+        mime: "image/jpeg",
+        sizeBytes: 1200,
+        createdAt: "2026-11-29T02:05:00.000Z",
+      });
+      expect(repo.findAssetById("ast_photo1")?.driveFileId).toBe("drv_p1");
+      expect(repo.deleteAssetRecord("ast_photo1")).toBe(true);
+      expect(sheets.Assets.deleteRowCalls).toEqual([2]);
+      expect(repo.findAssetById("ast_photo1")).toBeNull();
+      expect(repo.deleteAssetRecord("ast_tidak_ada")).toBe(false);
+
+      repo.recordPaymentProofAndSubmitReview({
+        orderCode: "TW-ABCD2345",
+        asset: {
+          assetId: "ast_proof1",
+          orderCode: "TW-ABCD2345",
+          kind: "payment_proof",
+          driveFileId: "drv_proof_1",
+          mime: "image/png",
+          sizeBytes: 2400,
+          createdAt: "2026-11-29T03:00:00.000Z",
+        },
+        paymentProofFileId: "drv_proof_1",
+        paidAt: "2026-11-29T03:00:00.000Z",
+        updatedAt: "2026-11-29T03:00:00.000Z",
+      });
+      const updated = repo.findOrderByCode("TW-ABCD2345");
+      expect(updated?.status).toBe("in_review");
+      expect(updated?.paymentProofFileId).toBe("drv_proof_1");
+      expect(repo.findAssetById("ast_proof1")?.kind).toBe("payment_proof");
+      expect(lockObj.tryLock).toHaveBeenCalledTimes(7);
+      expect(lockObj.releaseLock).toHaveBeenCalledTimes(7);
+    });
+
+    it("seluruh operasi tulis melemparkan SERVER_BUSY bila LockService.tryLock gagal", async () => {
+      const sheets = createEmptyDbSheets();
+      setupGasGlobals({ sheets, lockAcquired: false });
+      const { createSheetsRepository } = await import("../src/sheets");
+      const repo = createSheetsRepository();
+
+      expect(() =>
+        repo.createOrderWithGift({
+          order: {
+            orderCode: "TW-ABCD2345",
+            templateId: "birthday-story",
+            status: "draft",
+            manageTokenHash: "h",
+            buyerName: "",
+            buyerWhatsapp: "",
+            priceIdr: 35000,
+            paymentProofFileId: "",
+            paidAt: "",
+            reviewedAt: "",
+            rejectReason: "",
+            acceptedTermsAt: "",
+            draftExpiresAt: "",
+            createdAt: "",
+            updatedAt: "",
+            publicId: "",
+            driveFolderId: "",
+            adminPreviewLink: "",
+          },
+          gift: {
+            publicId: "",
+            orderCode: "TW-ABCD2345",
+            customSlug: "",
+            contentJson: "{}",
+            themeJson: "{}",
+            passwordHash: "",
+            passwordSalt: "",
+            passwordHint: "",
+            activatedAt: "",
+            expiresAt: "",
+            isSuspended: false,
+            viewCount: 0,
+            firstViewedAt: "",
+            lastViewedAt: "",
+          },
+        }),
+      ).toThrow(/SERVER_BUSY/);
+
+      expect(() =>
+        repo.updateOrderAndGift({
+          orderCode: "TW-ABCD2345",
+          orderPatch: { buyerName: "A" },
+        }),
+      ).toThrow(/SERVER_BUSY/);
+
+      expect(() =>
+        repo.setOrderDriveFolderId("TW-ABCD2345", "fld", "2026-11-29T00:00:00.000Z"),
+      ).toThrow(/SERVER_BUSY/);
+
+      expect(() =>
+        repo.addAssetRecord({
+          assetId: "ast_1",
+          orderCode: "TW-ABCD2345",
+          kind: "photo",
+          driveFileId: "d1",
+          mime: "image/jpeg",
+          sizeBytes: 10,
+          createdAt: "",
+        }),
+      ).toThrow(/SERVER_BUSY/);
+
+      expect(() => repo.deleteAssetRecord("ast_1")).toThrow(/SERVER_BUSY/);
+
+      expect(() =>
+        repo.recordPaymentProofAndSubmitReview({
+          orderCode: "TW-ABCD2345",
+          asset: {
+            assetId: "ast_p",
+            orderCode: "TW-ABCD2345",
+            kind: "payment_proof",
+            driveFileId: "dp",
+            mime: "image/png",
+            sizeBytes: 10,
+            createdAt: "",
+          },
+          paymentProofFileId: "dp",
+          paidAt: "",
+          updatedAt: "",
+        }),
+      ).toThrow(/SERVER_BUSY/);
+    });
+  });
+
+  describe("Code.ts — Alur End-to-End Fase 2 via doPost", () => {
+    it("menjalankan createOrder -> getOrder -> checkSlugAvailability -> saveOrder -> uploadPhoto -> getPreview -> deletePhoto -> submitOrder -> uploadPaymentProof -> track", async () => {
+      const sheets = createEmptyDbSheets();
+      sheets.Settings.rows.push(["price_idr", "35000"], ["draft_days", "7"]);
+      sheets.Templates.rows.push([
+        "birthday-story",
+        "Birthday Story",
+        "Kejutan ulang tahun",
+        1,
+        true,
+        1,
+      ]);
+      sheets.Music.rows.push([
+        "trk_pagi",
+        "Pagi Hangat",
+        "Studio",
+        "CC0",
+        "https://example.com",
+        "/music/pagi.mp3",
+        "warm",
+        90,
+        true,
+      ]);
+
+      const env = setupGasGlobals({
+        sheets,
+        scriptProperties: { HMAC_SECRET: VALID_SECRET },
+      });
+      const { seedDemoBirthdayStoryGifts } = await import("../src/sheets");
+      seedDemoBirthdayStoryGifts();
+
+      const { doPost } = await import("../src/Code");
+      const post = (payload: Record<string, unknown>) =>
+        JSON.parse(
+          doPost({
+            postData: { contents: JSON.stringify(payload) },
+          } as GoogleAppsScript.Events.DoPost).getContent(),
+        );
+
+      // 1. createOrder
+      const created = post({
+        action: "createOrder",
+        templateId: "birthday-story",
+        honeypot: "",
+      });
+      expect(created.ok).toBe(true);
+      const { orderCode, manageToken } = created.data;
+      expect(orderCode).toMatch(/^TW-/);
+      expect(typeof manageToken).toBe("string");
+
+      // 2. getOrder
+      const fetched = post({ action: "getOrder", orderCode, token: manageToken });
+      expect(fetched.ok).toBe(true);
+      expect(fetched.data.status).toBe("draft");
+      expect(fetched.data.manageTokenHash).toBeUndefined();
+
+      // 3. checkSlugAvailability (demo bentrok, baru tersedia)
+      const slugDemo = post({ action: "checkSlugAvailability", slug: "demo-sari-bimo" });
+      expect(slugDemo).toEqual({
+        ok: true,
+        data: { available: false, slug: "demo-sari-bimo" },
+      });
+      const slugNew = post({
+        action: "checkSlugAvailability",
+        slug: "dina-ultah-k7p2",
+        excludeOrderCode: orderCode,
+        token: manageToken,
+      });
+      expect(slugNew).toEqual({
+        ok: true,
+        data: { available: true, slug: "dina-ultah-k7p2" },
+      });
+
+      // 4. uploadPhoto (2 foto, 1 akan dihapus)
+      const up1 = post({
+        action: "uploadPhoto",
+        orderCode,
+        token: manageToken,
+        filename: "kenangan-1.jpg",
+        mime: "image/jpeg",
+        dataBase64: VALID_JPEG_BASE64,
+      });
+      expect(up1.ok).toBe(true);
+      const assetId1 = up1.data.asset.assetId;
+
+      const up2 = post({
+        action: "uploadPhoto",
+        orderCode,
+        token: manageToken,
+        filename: "kenangan-2.png",
+        mime: "image/png",
+        dataBase64: VALID_PNG_BASE64,
+      });
+      expect(up2.ok).toBe(true);
+      const assetId2 = up2.data.asset.assetId;
+
+      // 5. saveOrder
+      const completeContent = {
+        meta: { templateId: "birthday-story", schemaVersion: 1, lang: "id" },
+        recipient: { name: "Dina Kartika", nickname: "Dina" },
+        sender: { name: "Raka Mahendra" },
+        music: { mode: "library", trackId: "trk_pagi" },
+        photos: [
+          { assetId: assetId1, caption: "Di kedai kopi" },
+          { assetId: assetId2, caption: "Akan dihapus" },
+        ],
+        scenes: {
+          intro: { lines: ["Hai Dina,", "Selamat ulang tahun!"] },
+          quiz: {
+            enabled: true,
+            questions: [
+              {
+                q: "Kopi favorit?",
+                options: ["Susu gula aren", "Americano"],
+                correctIndex: 0,
+              },
+            ],
+          },
+          letter: {
+            enabled: true,
+            paragraphs: ["Semoga selalu bahagia dan sehat selalu."],
+            signature: "Dari Raka",
+          },
+          finale: {
+            headline: "Selamat Ulang Tahun, Dina!",
+            polaroidPhotoIndex: 0,
+            polaroidCaption: "Kenangan hangat",
+          },
+        },
+      };
+
+      const saved = post({
+        action: "saveOrder",
+        orderCode,
+        token: manageToken,
+        buyerName: "Raka Mahendra",
+        buyerWhatsapp: "0812-3456-7890",
+        customSlug: "dina-ultah-k7p2",
+        theme: { presetId: "sunset", motion: "playful" },
+        content: completeContent,
+      });
+      expect(saved.ok).toBe(true);
+      expect(saved.data.buyerWhatsapp).toBe("6281234567890");
+      expect(saved.data.customSlug).toBe("dina-ultah-k7p2");
+
+      // 6. getPreview
+      const preview = post({ action: "getPreview", orderCode, token: manageToken });
+      expect(preview.ok).toBe(true);
+      expect(preview.data.photoUrls[assetId1]).toContain("https://drive.google.com/thumbnail?id=");
+      expect(preview.data.musicTrack?.trackId).toBe("trk_pagi");
+
+      // 7. deletePhoto (hapus foto ke-2 dan bersihkan dari content_json)
+      const del = post({
+        action: "deletePhoto",
+        orderCode,
+        token: manageToken,
+        assetId: assetId2,
+      });
+      expect(del).toEqual({ ok: true, data: { deleted: true, assetId: assetId2 } });
+      expect(
+        Array.from(env.fileById.values()).filter((f) => f.removed).length,
+      ).toBe(1);
+
+      // 8. submitOrder
+      const submitted = post({
+        action: "submitOrder",
+        orderCode,
+        token: manageToken,
+        acceptedTerms: true,
+      });
+      expect(submitted.ok).toBe(true);
+      expect(submitted.data.status).toBe("awaiting_payment");
+
+      // 9. uploadPaymentProof
+      const paid = post({
+        action: "uploadPaymentProof",
+        orderCode,
+        token: manageToken,
+        filename: "transfer.png",
+        mime: "image/png",
+        dataBase64: VALID_PNG_BASE64,
+      });
+      expect(paid.ok).toBe(true);
+      expect(paid.data.status).toBe("in_review");
+      expect(paid.data.driveFileId).toBeUndefined();
+
+      // Pastikan file bukti bayar berstatus PRIVATE / NONE
+      const proofsFolder = env.rootFolderState.folders.get("payment-proofs");
+      expect(proofsFolder?.files).toHaveLength(1);
+      expect(proofsFolder?.files[0].sharingHistory).toEqual([
+        { access: DRIVE_ACCESS.PRIVATE, permission: DRIVE_PERMISSION.NONE },
+      ]);
+
+      // 10. track (hanya status & cap waktu, tanpa bocor konten)
+      const tracked = post({ action: "track", orderCode });
+      expect(tracked.ok).toBe(true);
+      expect(tracked.data.status).toBe("in_review");
+      expect(tracked.data.content).toBeUndefined();
+      expect(tracked.data.buyerName).toBeUndefined();
+      expect(tracked.data.buyerWhatsapp).toBeUndefined();
+      expect(tracked.data.photoUrls).toBeUndefined();
+    });
+
+    it("doPost mengembalikan SERVER_BUSY saat LockService.tryLock gagal pada aksi tulis Fase 2", async () => {
+      const sheets = createEmptyDbSheets();
+      sheets.Settings.rows.push(["price_idr", "35000"]);
+      setupGasGlobals({
+        sheets,
+        scriptProperties: { HMAC_SECRET: VALID_SECRET },
+        lockAcquired: false,
+      });
+
+      const { doPost } = await import("../src/Code");
+      const res = JSON.parse(
+        doPost({
+          postData: {
+            contents: JSON.stringify({
+              action: "createOrder",
+              templateId: "birthday-story",
+            }),
+          },
+        } as GoogleAppsScript.Events.DoPost).getContent(),
+      );
+      expect(res.ok).toBe(false);
+      expect(res.error.code).toBe("SERVER_BUSY");
+    });
+
+    it("doPost menegakkan Turnstile saat TURNSTILE_SECRET aktif", async () => {
+      const sheets = createEmptyDbSheets();
+      sheets.Settings.rows.push(["price_idr", "35000"]);
+      setupGasGlobals({
+        sheets,
+        scriptProperties: {
+          HMAC_SECRET: VALID_SECRET,
+          TURNSTILE_SECRET: "secret-turnstile-prod",
+        },
+        urlFetchHandler: (_url, params) => {
+          const payload = params?.payload as { response?: string } | undefined;
+          const valid = payload?.response === "token-lolos";
+          return {
+            getResponseCode: () => 200,
+            getContentText: () => JSON.stringify({ success: valid }),
+          };
+        },
+      });
+
+      const { doPost } = await import("../src/Code");
+      const post = (payload: Record<string, unknown>) =>
+        JSON.parse(
+          doPost({
+            postData: { contents: JSON.stringify(payload) },
+          } as GoogleAppsScript.Events.DoPost).getContent(),
+        );
+
+      const deniedEmpty = post({
+        action: "createOrder",
+        templateId: "birthday-story",
+        turnstileToken: "",
+      });
+      expect(deniedEmpty.ok).toBe(false);
+      expect(deniedEmpty.error.code).toBe("FORBIDDEN");
+
+      const deniedInvalid = post({
+        action: "createOrder",
+        templateId: "birthday-story",
+        turnstileToken: "token-palsu",
+      });
+      expect(deniedInvalid.ok).toBe(false);
+      expect(deniedInvalid.error.code).toBe("FORBIDDEN");
+
+      const allowed = post({
+        action: "createOrder",
+        templateId: "birthday-story",
+        turnstileToken: "token-lolos",
+      });
+      expect(allowed.ok).toBe(true);
+      expect(allowed.data.orderCode).toMatch(/^TW-/);
     });
   });
 });

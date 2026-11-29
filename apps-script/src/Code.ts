@@ -1,18 +1,32 @@
-import { getHmacSecret } from "./auth";
+import { gasRandomBytes, getHmacSecret } from "./auth";
 import { errorResponse, okResponse, parseJsonBody } from "./core/envelope";
 import {
-  type HandlerDeps,
   handleGetGift,
   handleGetPublicConfig,
   handleUnlock,
   handleView,
 } from "./core/handlers";
+import {
+  type OrderHandlerDeps,
+  handleCheckSlugAvailability,
+  handleCreateOrder,
+  handleDeletePhoto,
+  handleGetOrder,
+  handleGetPreview,
+  handleSaveOrder,
+  handleSubmitOrder,
+  handleTrack,
+  handleUploadPaymentProof,
+  handleUploadPhoto,
+} from "./core/order-handlers";
 import type { CacheStore } from "./core/ratelimit";
+import { createDriveOrderStore } from "./drive";
 import {
   createSheetsRepository,
   seedDemoBirthdayStoryGifts,
   setupDatabase,
 } from "./sheets";
+import { createTurnstileVerifier } from "./turnstile";
 
 const MAX_GAS_CACHE_TTL_SEC = 21_600;
 const MAX_GAS_CACHE_VALUE_CHARS = 95_000;
@@ -63,6 +77,17 @@ function createGasCacheStore(): CacheStore {
   };
 }
 
+function createOrderHandlerDeps(): OrderHandlerDeps {
+  return {
+    repo: createSheetsRepository(),
+    drive: createDriveOrderStore(),
+    cache: createGasCacheStore(),
+    getHmacSecret,
+    randomBytes: gasRandomBytes,
+    turnstile: createTurnstileVerifier(),
+  };
+}
+
 export function doGet(
   e?: GoogleAppsScript.Events.DoGet,
 ): GoogleAppsScript.Content.TextOutput {
@@ -82,7 +107,7 @@ export function doGet(
     okResponse({
       status: "ok",
       service: "temu-waktu-gift",
-      phase: 1,
+      phase: 2,
       method: "GET",
       timestamp: new Date().toISOString(),
       serverMs: Date.now() - started,
@@ -104,45 +129,54 @@ export function doPost(
     const body = parsed.body;
     const action = typeof body.action === "string" ? body.action.trim() : "";
 
-    if (action === "ping") {
-      return jsonOutput(
-        okResponse({
-          status: "ok",
-          service: "temu-waktu-gift",
-          phase: 1,
-          method: "POST",
-          timestamp: new Date().toISOString(),
-          serverMs: Date.now() - started,
-        }),
-      );
-    }
-
-    if (
-      action !== "getPublicConfig" &&
-      action !== "getGift" &&
-      action !== "unlock" &&
-      action !== "view"
-    ) {
-      return jsonOutput(
-        errorResponse("INVALID_INPUT", "Action tidak dikenali pada Fase 1."),
-      );
-    }
-
-    const deps: HandlerDeps = {
-      repo: createSheetsRepository(),
-      cache: createGasCacheStore(),
-      getHmacSecret,
-    };
-
     switch (action) {
+      case "ping":
+        return jsonOutput(
+          okResponse({
+            status: "ok",
+            service: "temu-waktu-gift",
+            phase: 2,
+            method: "POST",
+            timestamp: new Date().toISOString(),
+            serverMs: Date.now() - started,
+          }),
+        );
       case "getPublicConfig":
-        return jsonOutput(handleGetPublicConfig(deps));
+        return jsonOutput(handleGetPublicConfig(createOrderHandlerDeps()));
       case "getGift":
-        return jsonOutput(handleGetGift(body, deps));
+        return jsonOutput(handleGetGift(body, createOrderHandlerDeps()));
       case "unlock":
-        return jsonOutput(handleUnlock(body, deps));
+        return jsonOutput(handleUnlock(body, createOrderHandlerDeps()));
       case "view":
-        return jsonOutput(handleView(body, deps));
+        return jsonOutput(handleView(body, createOrderHandlerDeps()));
+      case "createOrder":
+        return jsonOutput(handleCreateOrder(body, createOrderHandlerDeps()));
+      case "getOrder":
+        return jsonOutput(handleGetOrder(body, createOrderHandlerDeps()));
+      case "saveOrder":
+        return jsonOutput(handleSaveOrder(body, createOrderHandlerDeps()));
+      case "submitOrder":
+        return jsonOutput(handleSubmitOrder(body, createOrderHandlerDeps()));
+      case "uploadPhoto":
+        return jsonOutput(handleUploadPhoto(body, createOrderHandlerDeps()));
+      case "deletePhoto":
+        return jsonOutput(handleDeletePhoto(body, createOrderHandlerDeps()));
+      case "uploadPaymentProof":
+        return jsonOutput(
+          handleUploadPaymentProof(body, createOrderHandlerDeps()),
+        );
+      case "track":
+        return jsonOutput(handleTrack(body, createOrderHandlerDeps()));
+      case "getPreview":
+        return jsonOutput(handleGetPreview(body, createOrderHandlerDeps()));
+      case "checkSlugAvailability":
+        return jsonOutput(
+          handleCheckSlugAvailability(body, createOrderHandlerDeps()),
+        );
+      default:
+        return jsonOutput(
+          errorResponse("INVALID_INPUT", "Action tidak dikenali."),
+        );
     }
   } catch (err) {
     const rawMsg = err instanceof Error ? err.message : "Kesalahan internal.";
