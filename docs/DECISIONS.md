@@ -62,3 +62,40 @@ Lingkungan uji:
 
 ### Keputusan Kelayakan Arsitektur (Go/No-Go Fase 0 → Fase 1)
 **GO — Arsitektur biaya nol layak dilanjutkan ke Fase 1.** Seluruh 5 uji spike (a)–(e), `setupDatabase()`, dan penghapusan permanen `Drive.Files.remove` lulus. Tindak lanjut keamanan sebelum Fase 1: hapus `SPIKE_SECRET` dari Script Properties dan hapus/ganti endpoint `spike_*` saat mengimplementasikan action Fase 1 di `apps-script/src/Code.ts`.
+
+---
+
+## Fase 1 — Keputusan Teknis & Hasil Uji Live (29 November 2026)
+
+### Keputusan Teknis Baru (Fase 1)
+
+1. **Kriptografi & Parser URL Murni Bebas-Node/Bebas-`URL` di `apps-script/src/core/`**
+   - **Konteks:** Runtime Google Apps Script V8 tidak menyediakan `node:crypto`, `Buffer`, `TextEncoder`/`TextDecoder`, maupun konstruktor global `new URL()` dengan dukungan penuh seperti browser/Node, sementara seluruh logika `core/` harus dapat diuji unit langsung di Vitest sekaligus dibundel `esbuild` ke GAS.
+   - **Keputusan:** Menulis implementasi SHA-256, HMAC-SHA256, UTF-8, dan base64url murni ES2020 di `apps-script/src/core/crypto.ts` (diuji paritas byte-per-byte terhadap `node:crypto` di Vitest), serta parser string/regex murni untuk `embedUrl` di `apps-script/src/core/embed.ts` (dan padanannya di `lib/embed.ts`).
+2. **Handler Action Berbasis Dependency Injection (`core/handlers.ts`)**
+   - **Keputusan:** Memisahkan `handleGetPublicConfig`, `handleGetGift`, `handleUnlock`, dan `handleView` ke `apps-script/src/core/handlers.ts` dengan antarmuka `GiftRepository` & `CacheStore`, sehingga isolasi keamanan (termasuk bukti bahwa `getGift` gift terkunci tidak membaca tab `Assets` dan tidak membocorkan konten/ID foto) teruji otomatis di Vitest sebelum deploy ke GAS.
+3. **Tanpa Fallback `HMAC_SECRET` & Fail-Closed Metadata Sandi**
+   - **Keputusan:** `getHmacSecret()` di `apps-script/src/auth.ts` wajib membaca Script Property `HMAC_SECRET` (`>= 16` karakter, disarankan `>= 32`) tanpa fallback hardcoded dan mengembalikan error `INTERNAL` bila belum diatur; `inspectPasswordProtection()` di `core/handlers.ts` bersifat fail-closed (`INTERNAL`) apabila `passwordHash` ada tanpa `passwordSalt`.
+4. **Runner Vitest Frontend + 5 Preset Tema WCAG AA + 3 Font Lokal `DESIGN.md`**
+   - **Keputusan:** Menambahkan `vitest` (`vitest.config.ts`) di root repo untuk menguji skema Zod v4 `birthday-story`, `lib/embed.ts`, dan rasio kontras WCAG 2.1 seluruh 5 preset tema (`rose`, `midnight-gold`, `sage`, `sunset`, `ocean`) di `lib/themes.ts` (`>= 4,99:1` pada seluruh pasangan teks/aksi; batas input `>= 3,17:1` untuk WCAG 1.4.11). Pasangan 3 font lokal `Plus_Jakarta_Sans`, `Playfair_Display`, dan `Caveat` via `next/font/google` dibekukan ke `DESIGN.md` via `impeccable`.
+5. **Seeding Data Demo Fiktif Idempoten (`seedDemoBirthdayStoryGifts()`)**
+   - **Keputusan:** Menambahkan fungsi global `seedDemoBirthdayStoryGifts()` di `apps-script/src/sheets.ts` (ber-`LockService`) yang secara idempoten menambahkan baris pasangan aktif di `Orders` (`TW-DEMO0001`, `TW-DEMO0002`) dan `Gifts` (`demo-sari-bimo` terbuka, `demo-sari-kunci` ber-password `"bintang25"`) tanpa mengubah atau menghapus baris lama di Google Sheet uji.
+
+### Hasil Uji Live Deployment `@8` & Cloudflare Pages Preview
+
+Lingkungan uji:
+- Backend API: Google Apps Script Web App deployment `@8` (`AKfycbwmqXXu16LaRk-WGS8HOcn0h3gOzLib9U640iZAUONfAp78c9BLqCLmUM68tLdWLUMXJA`)
+- Frontend preview: `https://fase-1.temu-waktu-gift-spike.pages.dev` (Cloudflare Pages, branch `fase-1`, `NEXT_PUBLIC_API_URL` menuju `@8`)
+
+| Uji Live | Hasil | Bukti & Angka Terukur |
+|---|---|---|
+| **`GET ?action=ping` & `POST ping`** | **LULUS** | `GET`: `ok: true, phase: 1, method: "GET", serverMs: 4`. `POST`: `1898 ms`, `ok: true, phase: 1, method: "POST", serverMs: 1`. |
+| **`POST spike_latency` (endpoint Fase 0)** | **DITOLAK (LULUS)** | Mengembalikan `{"ok":false,"error":{"code":"INVALID_INPUT","message":"Action tidak dikenali pada Fase 1."}}`. |
+| **`POST getPublicConfig` (dingin vs cache)** | **LULUS** | Panggilan #1 `2952 ms` (`priceIdr: 35000`, 3 template aktif); panggilan #2 (cache `CacheService` 5 menit) `1225 ms`. |
+| **`seedDemoBirthdayStoryGifts()` di Sheet DB** | **LULUS** | Eksekusi di Apps Script Editor menambahkan `ordersAdded: 2, giftsAdded: 2` (`TW-DEMO0001`/`demo-sari-bimo`, `TW-DEMO0002`/`demo-sari-kunci`) tanpa menyentuh baris lama. |
+| **`POST getGift` (`demo-sari-bimo` tanpa kunci)** | **LULUS** | `2147 ms`, `ok: true`, `locked: false`, `templateId: "birthday-story"`, `theme: { presetId: "rose", motion: "calm" }`, konten lengkap Sari & Bimo. |
+| **`POST getGift` (`demo-sari-kunci` TANPA token)** | **LULUS (0 BOCOR)** | `2864 ms`, `ok: true`, `data` HANYA memuat `["locked","publicId","templateId","theme","hint"]` (`midnight-gold`, `cinematic`), `containsSari/Bimo/content/photos/photoUrls/drive.google.com` seluruhnya `false`. |
+| **`POST unlock` (`demo-sari-kunci`)** | **LULUS** | Sandi salah (`"salah-uji"`): `1949 ms`, `error.code: "FORBIDDEN"`. Sandi benar (`"bintang25"`): `1929 ms`, `ok: true`, `unlockToken` 2 bagian + `expiresAt` 12 jam. |
+| **`POST getGift` (`demo-sari-kunci` DENGAN token)** | **LULUS** | `1742 ms`, `ok: true`, `locked: false`, mengembalikan konten lengkap (`"Selamat Ulang Tahun ke-25!"`). |
+| **`POST view` (`demo-sari-bimo`, dedupe 30 menit)** | **LULUS** | Panggilan #1: `3304 ms`, `{"ok":true,"data":{"counted":true}}`. Panggilan #2 (`viewerKey` sama): `2137 ms`, `{"ok":true,"data":{"counted":false}}`. |
+| **Cloudflare Pages Preview (`fase-1`)** | **LULUS (HTTP 200)** | `/` & `/demo/birthday-story` `HTTP 200`; `/g/demo-sari-bimo` & `/g/demo-sari-kunci` `HTTP 200` dengan `x-robots-tag: noindex, nofollow`. `out/`: 0 URL Google Fonts CDN, 0 GSAP. |
