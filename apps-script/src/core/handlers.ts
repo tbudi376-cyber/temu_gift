@@ -39,6 +39,23 @@ export interface OrderRecord {
   publicId: string;
 }
 
+export interface OrderFullRecord extends OrderRecord {
+  manageTokenHash: string;
+  buyerName: string;
+  buyerWhatsapp: string;
+  priceIdr: number;
+  paymentProofFileId: string;
+  paidAt: string;
+  reviewedAt: string;
+  rejectReason: string;
+  acceptedTermsAt: string;
+  draftExpiresAt: string;
+  createdAt: string;
+  updatedAt: string;
+  driveFolderId: string;
+  adminPreviewLink: string;
+}
+
 export interface AssetRecord {
   assetId: string;
   orderCode: string;
@@ -46,6 +63,10 @@ export interface AssetRecord {
   driveFileId: string;
   mime: string;
   sizeBytes: number;
+}
+
+export interface AssetFullRecord extends AssetRecord {
+  createdAt: string;
 }
 
 export interface TemplateRecord {
@@ -121,13 +142,16 @@ export interface UnlockedGiftData {
 const PUBLIC_CONFIG_CACHE_KEY = "public_config_v1";
 const MAX_SLUG_LENGTH = 120;
 const MAX_PASSWORD_LENGTH = 100;
-const DEFAULT_THEME: GiftThemeConfig = { presetId: "rose", motion: "calm" };
+export const DEFAULT_THEME: GiftThemeConfig = { presetId: "rose", motion: "calm" };
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function parsePositiveIntSetting(raw: string | undefined, fallback: number): number {
+export function parsePositiveIntSetting(
+  raw: string | undefined,
+  fallback: number,
+): number {
   if (typeof raw !== "string") {
     return fallback;
   }
@@ -150,7 +174,7 @@ function normalizeSlug(raw: unknown): string | null {
   return normalized;
 }
 
-function parseThemeSafely(rawThemeJson: string): GiftThemeConfig {
+export function parseThemeSafely(rawThemeJson: string): GiftThemeConfig {
   if (typeof rawThemeJson !== "string" || rawThemeJson.trim().length === 0) {
     return { ...DEFAULT_THEME };
   }
@@ -164,7 +188,9 @@ function parseThemeSafely(rawThemeJson: string): GiftThemeConfig {
   return validated.ok ? validated.value : { ...DEFAULT_THEME };
 }
 
-function readValidatedHmacSecret(deps: HandlerDeps): string | null {
+export function readValidatedHmacSecret(deps: {
+  getHmacSecret: () => string;
+}): string | null {
   try {
     const secret = deps.getHmacSecret();
     assertValidHmacSecret(secret);
@@ -172,6 +198,56 @@ function readValidatedHmacSecret(deps: HandlerDeps): string | null {
   } catch {
     return null;
   }
+}
+
+export function buildPhotoThumbnailUrl(driveFileId: string): string {
+  return (
+    "https://drive.google.com/thumbnail?id=" +
+    encodeURIComponent(driveFileId) +
+    "&sz=w1600"
+  );
+}
+
+export function buildPhotoUrlMap(
+  orderCode: string,
+  assets: readonly AssetRecord[],
+): Record<string, string> {
+  const photoUrls: Record<string, string> = {};
+  for (const asset of assets) {
+    const assetId =
+      typeof asset.assetId === "string" ? asset.assetId.trim() : "";
+    const driveFileId =
+      typeof asset.driveFileId === "string" ? asset.driveFileId.trim() : "";
+    if (
+      asset.orderCode === orderCode &&
+      asset.kind === "photo" &&
+      assetId.length > 0 &&
+      driveFileId.length > 0
+    ) {
+      photoUrls[assetId] = buildPhotoThumbnailUrl(driveFileId);
+    }
+  }
+  return photoUrls;
+}
+
+export function resolveActiveMusicTrack(
+  repo: Pick<GiftRepository, "listActiveMusicTracks">,
+  content: Record<string, unknown>,
+): MusicTrackRecord | null {
+  const rawMusic = isPlainObject(content.music) ? content.music : null;
+  if (
+    rawMusic &&
+    rawMusic.mode === "library" &&
+    typeof rawMusic.trackId === "string" &&
+    rawMusic.trackId.trim().length > 0
+  ) {
+    const targetTrackId = rawMusic.trackId.trim();
+    const activeTracks = repo.listActiveMusicTracks();
+    return (
+      activeTracks.find((t) => t.isActive && t.trackId === targetTrackId) ?? null
+    );
+  }
+  return null;
 }
 
 type AccessibleGiftLookup =
@@ -289,12 +365,14 @@ export function handleGetPublicConfig(
   return okResponse(data);
 }
 
-type PasswordProtectionState =
+export type PasswordProtectionState =
   | { kind: "none" }
   | { kind: "protected" }
   | { kind: "corrupt"; response: ApiResponse<never> };
 
-function inspectPasswordProtection(gift: GiftRecord): PasswordProtectionState {
+export function inspectPasswordProtection(
+  gift: GiftRecord,
+): PasswordProtectionState {
   const hasHash = gift.passwordHash.trim().length > 0;
   const hasSalt = gift.passwordSalt.trim().length > 0;
   if (hasHash !== hasSalt) {
@@ -372,38 +450,8 @@ export function handleGetGift(
   }
 
   const assets = deps.repo.findPhotoAssetsByOrderCode(gift.orderCode);
-  const photoUrls: Record<string, string> = {};
-  for (const asset of assets) {
-    const assetId =
-      typeof asset.assetId === "string" ? asset.assetId.trim() : "";
-    const driveFileId =
-      typeof asset.driveFileId === "string" ? asset.driveFileId.trim() : "";
-    if (
-      asset.orderCode === gift.orderCode &&
-      asset.kind === "photo" &&
-      assetId.length > 0 &&
-      driveFileId.length > 0
-    ) {
-      photoUrls[assetId] =
-        "https://drive.google.com/thumbnail?id=" +
-        encodeURIComponent(driveFileId) +
-        "&sz=w1600";
-    }
-  }
-
-  let musicTrack: MusicTrackRecord | null = null;
-  const rawMusic = isPlainObject(parsedContent.music) ? parsedContent.music : null;
-  if (
-    rawMusic &&
-    rawMusic.mode === "library" &&
-    typeof rawMusic.trackId === "string" &&
-    rawMusic.trackId.trim().length > 0
-  ) {
-    const targetTrackId = rawMusic.trackId.trim();
-    const activeTracks = deps.repo.listActiveMusicTracks();
-    musicTrack =
-      activeTracks.find((t) => t.isActive && t.trackId === targetTrackId) ?? null;
-  }
+  const photoUrls = buildPhotoUrlMap(gift.orderCode, assets);
+  const musicTrack = resolveActiveMusicTrack(deps.repo, parsedContent);
 
   return okResponse<UnlockedGiftData>({
     locked: false,
