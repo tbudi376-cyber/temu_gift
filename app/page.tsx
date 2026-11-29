@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, Gift, Lock, MailOpen, Palette } from "lucide-react";
+import { ArrowRight, Gift, Lock, MailOpen, Palette, Search } from "lucide-react";
 import { ThemeProvider } from "@/components/gift/ThemeProvider";
 
 export default function HomePage() {
@@ -23,13 +23,30 @@ export default function HomePage() {
             </p>
           </div>
 
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
             <Link
               href="/demo/birthday-story"
               className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-6 py-3 text-base font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
             >
               <span>Lihat Demo Birthday Story</span>
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </Link>
+
+            <Link
+              href="/pesan/birthday-story"
+              className="inline-flex min-h-[48px] items-center justify-center rounded-xl border border-[var(--muted)]/70 bg-[var(--surface)] px-6 py-3 text-base font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+            >
+              Pesan Birthday Story
+            </Link>
+          </div>
+
+          <div>
+            <Link
+              href="/lacak"
+              className="inline-flex min-h-[44px] items-center gap-2 text-sm font-medium text-[var(--primary)] underline underline-offset-4 transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+            >
+              <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Lacak Status Order</span>
             </Link>
           </div>
         </section>

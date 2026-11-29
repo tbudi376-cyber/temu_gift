@@ -26,3 +26,9 @@
 
 /lacak/*
   X-Robots-Tag: noindex, nofollow
+
+/pesan
+  X-Robots-Tag: noindex, nofollow
+
+/pesan/*
+  X-Robots-Tag: noindex, nofollow
