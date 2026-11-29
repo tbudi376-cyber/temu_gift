@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600" role="img" aria-label="Ilustrasi piknik sore yang hangat di taman">
+  <defs>
+    <linearGradient id="picnic-sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FDE8D7"/>
+      <stop offset="65%" stop-color="#FCE0C8"/>
+      <stop offset="100%" stop-color="#E7F0DC"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="600" fill="url(#picnic-sky)"/>
+  <circle cx="630" cy="125" r="56" fill="#FFD68A" opacity="0.85"/>
+  <path d="M120 135 Q145 108 175 125 Q205 104 232 130 Q255 130 255 148 L110 148 Q105 135 120 135 Z" fill="#FFFDF9" opacity="0.85"/>
+  <path d="M410 105 Q435 84 462 98 Q488 82 512 104 L402 108 Z" fill="#FFFDF9" opacity="0.75"/>
+  <path d="M0 340 Q220 295 450 335 T800 320 L800 600 L0 600 Z" fill="#B5CFA0"/>
+  <path d="M0 390 Q280 355 560 395 T800 385 L800 600 L0 600 Z" fill="#9BBF82"/>
+  <polygon points="150,430 650,430 725,545 75,545" fill="#FFF5EA"/>
+  <polygon points="150,430 260,430 225,545 75,545" fill="#F29E8E" opacity="0.5"/>
+  <polygon points="355,430 465,430 485,545 340,545" fill="#F29E8E" opacity="0.5"/>
+  <polygon points="560,430 650,430 725,545 605,545" fill="#F29E8E" opacity="0.5"/>
+  <rect x="245" y="395" width="130" height="74" rx="14" fill="#C98A5B"/>
+  <rect x="239" y="388" width="142" height="16" rx="8" fill="#A96B42"/>
+  <path d="M275 388 C275 352 345 352 345 388" fill="none" stroke="#8C5332" stroke-width="8" stroke-linecap="round"/>
+  <rect x="438" y="438" width="38" height="36" rx="8" fill="#FFFFFF"/>
+  <path d="M476 446 C488 446 488 466 476 466" fill="none" stroke="#FFFFFF" stroke-width="5"/>
+  <rect x="502" y="446" width="38" height="36" rx="8" fill="#FCE2B6"/>
+  <path d="M540 454 C552 454 552 474 540 474" fill="none" stroke="#FCE2B6" stroke-width="5"/>
+  <circle cx="145" cy="495" r="7" fill="#FFFDF9"/>
+  <circle cx="170" cy="515" r="5" fill="#FFD166"/>
+  <circle cx="655" cy="485" r="6" fill="#FFFDF9"/>
+</svg>

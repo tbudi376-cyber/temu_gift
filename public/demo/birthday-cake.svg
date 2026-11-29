@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600" role="img" aria-label="Ilustrasi kue ulang tahun dengan lilin menyala">
+  <defs>
+    <linearGradient id="cake-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFF5EE"/>
+      <stop offset="100%" stop-color="#FFE3D3"/>
+    </linearGradient>
+    <radialGradient id="candle-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFD166" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#FFD166" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="800" height="600" fill="url(#cake-bg)"/>
+  <circle cx="400" cy="185" r="140" fill="url(#candle-glow)"/>
+  <ellipse cx="400" cy="480" rx="260" ry="36" fill="#F3C5B6" opacity="0.65"/>
+  <rect x="210" y="452" width="380" height="22" rx="11" fill="#FFFDF9"/>
+  <rect x="255" y="468" width="290" height="10" rx="5" fill="#E8B4A6"/>
+  <rect x="255" y="348" width="290" height="104" rx="20" fill="#F4A896"/>
+  <path d="M255 368 Q285 392 315 368 Q345 392 375 368 Q405 392 435 368 Q465 392 495 368 Q520 390 545 368 L545 348 Q545 332 525 332 L275 332 Q255 332 255 348 Z" fill="#FFF8F2"/>
+  <rect x="300" y="254" width="200" height="84" rx="18" fill="#F9C0B0"/>
+  <path d="M300 272 Q325 294 350 272 Q375 294 400 272 Q425 294 450 272 Q475 294 500 272 L500 254 Q500 238 482 238 L318 238 Q300 238 300 254 Z" fill="#FFFDF9"/>
+  <circle cx="332" cy="240" r="10" fill="#D95D67"/>
+  <circle cx="400" cy="236" r="11" fill="#D95D67"/>
+  <circle cx="468" cy="240" r="10" fill="#D95D67"/>
+  <rect x="348" y="182" width="12" height="58" rx="6" fill="#F29979"/>
+  <rect x="394" y="172" width="12" height="68" rx="6" fill="#E07A5F"/>
+  <rect x="440" y="182" width="12" height="58" rx="6" fill="#F29979"/>
+  <path d="M354 150 C363 164 363 176 354 180 C345 176 345 164 354 150 Z" fill="#FFB703"/>
+  <path d="M400 138 C410 154 410 166 400 170 C390 166 390 154 400 138 Z" fill="#FFB703"/>
+  <path d="M446 150 C455 164 455 176 446 180 C437 176 437 164 446 150 Z" fill="#FFB703"/>
+  <circle cx="155" cy="145" r="8" fill="#F4A261" opacity="0.7"/>
+  <circle cx="645" cy="160" r="10" fill="#E76F51" opacity="0.6"/>
+  <circle cx="190" cy="260" r="6" fill="#E9C46A" opacity="0.8"/>
+  <circle cx="610" cy="275" r="7" fill="#E9C46A" opacity="0.8"/>
+  <rect x="130" y="210" width="16" height="6" rx="3" transform="rotate(-25 130 210)" fill="#E76F51" opacity="0.65"/>
+  <rect x="650" y="220" width="16" height="6" rx="3" transform="rotate(30 650 220)" fill="#2A9D8F" opacity="0.5"/>
+</svg>

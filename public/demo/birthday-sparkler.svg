@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600" role="img" aria-label="Ilustrasi kembang api tangan dan lentera malam yang hangat">
+  <defs>
+    <linearGradient id="sparkler-sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#221E33"/>
+      <stop offset="65%" stop-color="#3B2E4A"/>
+      <stop offset="100%" stop-color="#5C4256"/>
+    </linearGradient>
+    <radialGradient id="spark-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFF3B0" stop-opacity="0.9"/>
+      <stop offset="45%" stop-color="#FFB703" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#FFB703" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="800" height="600" fill="url(#sparkler-sky)"/>
+  <circle cx="155" cy="115" r="24" fill="#FFD166" opacity="0.22"/>
+  <rect x="143" y="96" width="24" height="32" rx="8" fill="#F4A261"/>
+  <circle cx="645" cy="145" r="28" fill="#FFD166" opacity="0.2"/>
+  <rect x="631" y="124" width="28" height="38" rx="9" fill="#E76F51"/>
+  <circle cx="245" cy="185" r="18" fill="#FFD166" opacity="0.18"/>
+  <rect x="236" y="170" width="18" height="24" rx="6" fill="#E9C46A"/>
+  <circle cx="400" cy="275" r="175" fill="url(#spark-glow)"/>
+  <line x1="400" y1="275" x2="400" y2="515" stroke="#D8CFCB" stroke-width="6" stroke-linecap="round"/>
+  <g stroke="#FFE89E" stroke-width="4" stroke-linecap="round">
+    <line x1="400" y1="275" x2="400" y2="165"/>
+    <line x1="400" y1="275" x2="400" y2="385"/>
+    <line x1="400" y1="275" x2="290" y2="275"/>
+    <line x1="400" y1="275" x2="510" y2="275"/>
+    <line x1="400" y1="275" x2="322" y2="197"/>
+    <line x1="400" y1="275" x2="478" y2="353"/>
+    <line x1="400" y1="275" x2="478" y2="197"/>
+    <line x1="400" y1="275" x2="322" y2="353"/>
+  </g>
+  <g stroke="#FFB703" stroke-width="3" stroke-linecap="round">
+    <line x1="400" y1="275" x2="352" y2="180"/>
+    <line x1="400" y1="275" x2="448" y2="180"/>
+    <line x1="400" y1="275" x2="495" y2="230"/>
+    <line x1="400" y1="275" x2="495" y2="320"/>
+    <line x1="400" y1="275" x2="305" y2="230"/>
+    <line x1="400" y1="275" x2="305" y2="320"/>
+  </g>
+  <circle cx="400" cy="275" r="14" fill="#FFFDF5"/>
+  <circle cx="290" cy="140" r="4" fill="#FFF3B0"/>
+  <circle cx="535" cy="110" r="5" fill="#FFF3B0"/>
+  <circle cx="585" cy="295" r="4" fill="#FFD166"/>
+  <circle cx="195" cy="340" r="5" fill="#FFD166"/>
+</svg>
