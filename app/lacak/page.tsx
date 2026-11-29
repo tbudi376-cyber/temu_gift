@@ -426,6 +426,17 @@ export default function LacakPage() {
     (pageState.status === "idle" || pageState.requestKey !== currentRequestKey);
 
   useEffect(() => {
+    const handlePopState = () => {
+      setInputCodeOverride(null);
+      setFormError(null);
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => {
+      window.removeEventListener("popstate", handlePopState);
+    };
+  }, []);
+
+  useEffect(() => {
     if (!urlOrderCode) {
       return;
     }
@@ -970,13 +981,13 @@ function TrackResultCard({ order, onRefresh }: TrackResultCardProps) {
         </button>
 
         {guidance.showManageAction ? (
-          <Link
+          <a
             href={`/kelola/${encodeURIComponent(order.orderCode)}`}
             className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-5 py-3 text-base font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
           >
             <KeyRound className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>Buka Tautan Kelola</span>
-          </Link>
+          </a>
         ) : null}
       </div>
     </section>
