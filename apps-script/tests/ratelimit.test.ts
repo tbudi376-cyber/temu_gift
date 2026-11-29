@@ -1,0 +1,260 @@
+import { describe, expect, it } from "vitest";
+import {
+  type CacheStore,
+  checkAndConsumeRateLimit,
+  checkAndMarkViewDedupe,
+  PUBLIC_CONFIG_CACHE_TTL_SEC,
+  UNLOCK_RATE_LIMIT,
+  VIEW_DEDUPE_WINDOW_SEC,
+} from "../src/core/ratelimit";
+
+type PutCall = { key: string; value: string; expirationInSeconds: number };
+
+function createMemoryCacheStore(getNowMs: () => number) {
+  const entries = new Map<string, { value: string; expiresAtMs: number }>();
+  const putCalls: PutCall[] = [];
+
+  const store: CacheStore = {
+    get(key: string): string | null {
+      const hit = entries.get(key);
+      if (!hit) return null;
+      if (getNowMs() >= hit.expiresAtMs) {
+        entries.delete(key);
+        return null;
+      }
+      return hit.value;
+    },
+    put(key: string, value: string, expirationInSeconds: number): void {
+      putCalls.push({ key, value, expirationInSeconds });
+      entries.set(key, {
+        value,
+        expiresAtMs: getNowMs() + expirationInSeconds * 1000,
+      });
+    },
+  };
+
+  return { store, putCalls, entries };
+}
+
+describe("konstanta rate limit & cache TTL", () => {
+  it("mendefinisikan konstanta jendela dan TTL sesuai spesifikasi Fase 1", () => {
+    expect(UNLOCK_RATE_LIMIT).toEqual({ limit: 5, windowSec: 15 * 60 });
+    expect(VIEW_DEDUPE_WINDOW_SEC).toBe(30 * 60);
+    expect(PUBLIC_CONFIG_CACHE_TTL_SEC).toBe(5 * 60);
+  });
+});
+
+describe("checkAndConsumeRateLimit", () => {
+  it("mengizinkan 5 panggilan pertama pada jendela 15 menit (remaining 4..0) lalu menolak panggilan ke-6", () => {
+    let nowMs = 1_700_000_000_000;
+    const { store, putCalls } = createMemoryCacheStore(() => nowMs);
+    const rule = { key: "unlock:pub-gift-1", ...UNLOCK_RATE_LIMIT };
+
+    for (let i = 1; i <= 5; i++) {
+      const res = checkAndConsumeRateLimit(store, rule, nowMs);
+      expect(res).toEqual({
+        allowed: true,
+        remaining: 5 - i,
+        count: i,
+        retryAfterSec: 0,
+      });
+      nowMs += 10_000; // maju 10 detik per percobaan
+    }
+
+    // TTL panggilan pertama 900s, panggilan ke-5 (+40s) sisa 860s
+    expect(putCalls[0].expirationInSeconds).toBe(900);
+    expect(putCalls[4].expirationInSeconds).toBe(860);
+
+    // Panggilan ke-6 pada t = +50s → sisa jendela 850s
+    const sixth = checkAndConsumeRateLimit(store, rule, nowMs);
+    expect(sixth).toEqual({
+      allowed: false,
+      remaining: 0,
+      count: 5,
+      retryAfterSec: 850,
+    });
+    expect(sixth.retryAfterSec).toBeGreaterThan(0);
+    expect(putCalls).toHaveLength(5);
+  });
+
+  it("memisahkan kuota antar objek berbeda (gift A vs gift B)", () => {
+    const nowMs = 1_700_000_000_000;
+    const { store } = createMemoryCacheStore(() => nowMs);
+
+    for (let i = 0; i < 5; i++) {
+      expect(
+        checkAndConsumeRateLimit(
+          store,
+          { key: "unlock:gift-A", ...UNLOCK_RATE_LIMIT },
+          nowMs,
+        ).allowed,
+      ).toBe(true);
+    }
+
+    expect(
+      checkAndConsumeRateLimit(
+        store,
+        { key: "unlock:gift-A", ...UNLOCK_RATE_LIMIT },
+        nowMs,
+      ).allowed,
+    ).toBe(false);
+
+    expect(
+      checkAndConsumeRateLimit(
+        store,
+        { key: "unlock:gift-B", ...UNLOCK_RATE_LIMIT },
+        nowMs,
+      ),
+    ).toEqual({
+      allowed: true,
+      remaining: 4,
+      count: 1,
+      retryAfterSec: 0,
+    });
+  });
+
+  it("mereset kuota kembali ke allowed: true setelah melewati windowSec", () => {
+    let nowMs = 1_700_000_000_000;
+    const { store } = createMemoryCacheStore(() => nowMs);
+    const rule = { key: "unlock:gift-reset", ...UNLOCK_RATE_LIMIT };
+
+    for (let i = 0; i < 5; i++) {
+      checkAndConsumeRateLimit(store, rule, nowMs);
+    }
+    expect(checkAndConsumeRateLimit(store, rule, nowMs).allowed).toBe(false);
+
+    // Lompat tepat ke akhir jendela (15 menit)
+    nowMs += UNLOCK_RATE_LIMIT.windowSec * 1000;
+    const afterReset = checkAndConsumeRateLimit(store, rule, nowMs);
+    expect(afterReset).toEqual({
+      allowed: true,
+      remaining: 4,
+      count: 1,
+      retryAfterSec: 0,
+    });
+  });
+
+  it("menjaga batas TTL CacheService (>= 1 detik dan <= 21600 detik) dan tahan payload cache rusak", () => {
+    let nowMs = 1_700_000_000_000;
+    const { store, putCalls } = createMemoryCacheStore(() => nowMs);
+
+    checkAndConsumeRateLimit(
+      store,
+      { key: "long-ttl", limit: 3, windowSec: 86_400 },
+      nowMs,
+    );
+    expect(putCalls[0].expirationInSeconds).toBe(21_600);
+
+    // Sisa jendela 200ms → TTL minimal 1 detik
+    checkAndConsumeRateLimit(
+      store,
+      { key: "short-ttl", limit: 3, windowSec: 1 },
+      nowMs,
+    );
+    nowMs += 800;
+    checkAndConsumeRateLimit(
+      store,
+      { key: "short-ttl", limit: 3, windowSec: 1 },
+      nowMs,
+    );
+    expect(putCalls[2].expirationInSeconds).toBe(1);
+
+    // Payload cache rusak tidak melempar error
+    store.put("corrupt-key", "{bukan-json", 60);
+    const recovered = checkAndConsumeRateLimit(
+      store,
+      { key: "corrupt-key", limit: 2, windowSec: 60 },
+      nowMs,
+    );
+    expect(recovered).toEqual({
+      allowed: true,
+      remaining: 1,
+      count: 1,
+      retryAfterSec: 0,
+    });
+  });
+});
+
+describe("checkAndMarkViewDedupe", () => {
+  it("mengembalikan shouldCount: true pada kunjungan pertama dengan TTL 1800 detik, lalu false dalam jendela", () => {
+    let nowMs = 1_700_000_000_000;
+    const { store, putCalls } = createMemoryCacheStore(() => nowMs);
+
+    const first = checkAndMarkViewDedupe(store, "pub-123", "viewer-abc");
+    expect(first).toEqual({ shouldCount: true });
+    expect(putCalls).toEqual([
+      {
+        key: "view:pub-123:viewer-abc",
+        value: "1",
+        expirationInSeconds: 1800,
+      },
+    ]);
+
+    nowMs += 60_000; // 1 menit kemudian
+    const second = checkAndMarkViewDedupe(store, "pub-123", "viewer-abc");
+    expect(second).toEqual({ shouldCount: false });
+    expect(putCalls).toHaveLength(1);
+
+    // Setelah 30 menit berlalu, boleh dihitung lagi
+    nowMs += VIEW_DEDUPE_WINDOW_SEC * 1000;
+    const afterWindow = checkAndMarkViewDedupe(store, "pub-123", "viewer-abc");
+    expect(afterWindow).toEqual({ shouldCount: true });
+  });
+
+  it("menghitung viewerKey berbeda dan pid berbeda secara terpisah", () => {
+    const nowMs = 1_700_000_000_000;
+    const { store } = createMemoryCacheStore(() => nowMs);
+
+    expect(checkAndMarkViewDedupe(store, "pub-1", "viewer-A")).toEqual({
+      shouldCount: true,
+    });
+    expect(checkAndMarkViewDedupe(store, "pub-1", "viewer-B")).toEqual({
+      shouldCount: true,
+    });
+    expect(checkAndMarkViewDedupe(store, "pub-2", "viewer-A")).toEqual({
+      shouldCount: true,
+    });
+    expect(checkAndMarkViewDedupe(store, "pub-1", "viewer-A")).toEqual({
+      shouldCount: false,
+    });
+  });
+
+  it("aman menolak viewerKey atau pid kosong / hanya karakter tak valid tanpa menulis cache", () => {
+    const nowMs = 1_700_000_000_000;
+    const { store, putCalls } = createMemoryCacheStore(() => nowMs);
+
+    expect(checkAndMarkViewDedupe(store, "pub-1", "")).toEqual({
+      shouldCount: false,
+    });
+    expect(checkAndMarkViewDedupe(store, "pub-1", "   ")).toEqual({
+      shouldCount: false,
+    });
+    expect(checkAndMarkViewDedupe(store, "pub-1", "!@#$%^&*()")).toEqual({
+      shouldCount: false,
+    });
+    expect(checkAndMarkViewDedupe(store, "", "viewer-1")).toEqual({
+      shouldCount: false,
+    });
+    expect(checkAndMarkViewDedupe(store, "///", "viewer-1")).toEqual({
+      shouldCount: false,
+    });
+    expect(putCalls).toHaveLength(0);
+  });
+
+  it("menormalisasi karakter tak aman pada viewerKey dan membatasi panjang kunci cache", () => {
+    const nowMs = 1_700_000_000_000;
+    const { store, putCalls } = createMemoryCacheStore(() => nowMs);
+
+    const longUnsafeKey = `  vk_${"a".repeat(200)}/<script>  `;
+    expect(checkAndMarkViewDedupe(store, "pub-1", longUnsafeKey)).toEqual({
+      shouldCount: true,
+    });
+    expect(checkAndMarkViewDedupe(store, "pub-1", longUnsafeKey)).toEqual({
+      shouldCount: false,
+    });
+
+    expect(putCalls).toHaveLength(1);
+    expect(putCalls[0].key).toMatch(/^view:[A-Za-z0-9._:-]+:[A-Za-z0-9._:-]+$/);
+    expect(putCalls[0].key.length).toBeLessThanOrEqual(200);
+  });
+});
