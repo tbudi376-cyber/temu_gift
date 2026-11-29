@@ -20,6 +20,7 @@ await build({
       "function doGet(e) { return __TemuWaktuApp.doGet(e); }",
       "function doPost(e) { return __TemuWaktuApp.doPost(e); }",
       "function setupDatabase() { return __TemuWaktuApp.setupDatabase(); }",
+      "function seedDemoBirthdayStoryGifts() { return __TemuWaktuApp.seedDemoBirthdayStoryGifts(); }",
     ].join("\n"),
   },
 });

@@ -1,14 +1,21 @@
-import { timingSafeEqual } from "./core/crypto";
+import { getHmacSecret } from "./auth";
+import { errorResponse, okResponse, parseJsonBody } from "./core/envelope";
 import {
-  errorResponse,
-  okResponse,
-  parseJsonBody,
-  validateSpikeUploadPayload,
-} from "./core/envelope";
-import { cleanupSpikeFiles, saveSpikePhoto } from "./drive";
-import { measureSheetReadForSpike, setupDatabase } from "./sheets";
+  type HandlerDeps,
+  handleGetGift,
+  handleGetPublicConfig,
+  handleUnlock,
+  handleView,
+} from "./core/handlers";
+import type { CacheStore } from "./core/ratelimit";
+import {
+  createSheetsRepository,
+  seedDemoBirthdayStoryGifts,
+  setupDatabase,
+} from "./sheets";
 
-let containerWarm = false;
+const MAX_GAS_CACHE_TTL_SEC = 21_600;
+const MAX_GAS_CACHE_VALUE_CHARS = 95_000;
 
 function jsonOutput(payload: unknown): GoogleAppsScript.Content.TextOutput {
   return ContentService.createTextOutput(JSON.stringify(payload)).setMimeType(
@@ -16,14 +23,44 @@ function jsonOutput(payload: unknown): GoogleAppsScript.Content.TextOutput {
   );
 }
 
-function verifySpikeKey(candidate: unknown): boolean {
-  const expected = (
-    PropertiesService.getScriptProperties().getProperty("SPIKE_SECRET") ?? ""
-  ).trim();
-  if (!expected || typeof candidate !== "string") {
-    return false;
+function clampGasCacheTtl(sec: number): number {
+  if (!Number.isFinite(sec)) {
+    return 1;
   }
-  return timingSafeEqual(expected, candidate.trim());
+  const rounded = Math.ceil(sec);
+  if (rounded < 1) {
+    return 1;
+  }
+  if (rounded > MAX_GAS_CACHE_TTL_SEC) {
+    return MAX_GAS_CACHE_TTL_SEC;
+  }
+  return rounded;
+}
+
+function createGasCacheStore(): CacheStore {
+  const scriptCache = CacheService.getScriptCache();
+  return {
+    get(key: string): string | null {
+      if (!scriptCache) {
+        return null;
+      }
+      try {
+        return scriptCache.get(key);
+      } catch {
+        return null;
+      }
+    },
+    put(key: string, value: string, expirationInSeconds: number): void {
+      if (!scriptCache || value.length > MAX_GAS_CACHE_VALUE_CHARS) {
+        return;
+      }
+      try {
+        scriptCache.put(key, value, clampGasCacheTtl(expirationInSeconds));
+      } catch {
+        // Abaikan error kuota/ukuran CacheService agar request tetap berjalan.
+      }
+    },
+  };
 }
 
 export function doGet(
@@ -45,7 +82,7 @@ export function doGet(
     okResponse({
       status: "ok",
       service: "temu-waktu-gift",
-      phase: 0,
+      phase: 1,
       method: "GET",
       timestamp: new Date().toISOString(),
       serverMs: Date.now() - started,
@@ -72,7 +109,7 @@ export function doPost(
         okResponse({
           status: "ok",
           service: "temu-waktu-gift",
-          phase: 0,
+          phase: 1,
           method: "POST",
           timestamp: new Date().toISOString(),
           serverMs: Date.now() - started,
@@ -80,74 +117,33 @@ export function doPost(
       );
     }
 
-    if (action === "spike_latency") {
-      const coldStartHint = !containerWarm;
-      containerWarm = true;
-      const stats = measureSheetReadForSpike();
+    if (
+      action !== "getPublicConfig" &&
+      action !== "getGift" &&
+      action !== "unlock" &&
+      action !== "view"
+    ) {
       return jsonOutput(
-        okResponse({
-          status: "ok",
-          coldStartHint,
-          sheetReadMs: stats.sheetReadMs,
-          serverMs: Date.now() - started,
-          templateRows: stats.templateRows,
-          giftRows: stats.giftRows,
-          timestamp: new Date().toISOString(),
-        }),
+        errorResponse("INVALID_INPUT", "Action tidak dikenali pada Fase 1."),
       );
     }
 
-    if (action === "spike_upload") {
-      if (!verifySpikeKey(body.spikeKey)) {
-        return jsonOutput(
-          errorResponse(
-            "FORBIDDEN",
-            "Kunci spike tidak valid atau SPIKE_SECRET belum diatur di Script Properties.",
-          ),
-        );
-      }
+    const deps: HandlerDeps = {
+      repo: createSheetsRepository(),
+      cache: createGasCacheStore(),
+      getHmacSecret,
+    };
 
-      const validated = validateSpikeUploadPayload(body);
-      if (!validated.ok) {
-        return jsonOutput(
-          errorResponse(validated.error.code, validated.error.message),
-        );
-      }
-
-      const saved = saveSpikePhoto(validated.value);
-      return jsonOutput(
-        okResponse({
-          ...saved,
-          serverMs: Date.now() - started,
-        }),
-      );
+    switch (action) {
+      case "getPublicConfig":
+        return jsonOutput(handleGetPublicConfig(deps));
+      case "getGift":
+        return jsonOutput(handleGetGift(body, deps));
+      case "unlock":
+        return jsonOutput(handleUnlock(body, deps));
+      case "view":
+        return jsonOutput(handleView(body, deps));
     }
-
-    if (action === "spike_cleanup") {
-      if (!verifySpikeKey(body.spikeKey)) {
-        return jsonOutput(
-          errorResponse(
-            "FORBIDDEN",
-            "Kunci spike tidak valid atau SPIKE_SECRET belum diatur di Script Properties.",
-          ),
-        );
-      }
-
-      const fileIds = Array.isArray(body.fileIds)
-        ? body.fileIds.filter((id): id is string => typeof id === "string")
-        : undefined;
-      const cleaned = cleanupSpikeFiles(fileIds);
-      return jsonOutput(
-        okResponse({
-          ...cleaned,
-          serverMs: Date.now() - started,
-        }),
-      );
-    }
-
-    return jsonOutput(
-      errorResponse("INVALID_INPUT", "Action tidak dikenali pada Fase 0."),
-    );
   } catch (err) {
     const rawMsg = err instanceof Error ? err.message : "Kesalahan internal.";
     if (rawMsg.startsWith("SERVER_BUSY")) {
@@ -164,4 +160,4 @@ export function doPost(
   }
 }
 
-export { setupDatabase };
+export { setupDatabase, seedDemoBirthdayStoryGifts };
