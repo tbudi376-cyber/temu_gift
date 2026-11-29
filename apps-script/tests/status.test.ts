@@ -145,6 +145,20 @@ describe("evaluateGiftAccess", () => {
     }
   });
 
+  it("mengembalikan EXPIRED (fail-closed) bila expiresAt tidak kosong tetapi tidak dapat di-parse sebagai tanggal", () => {
+    const result = evaluateGiftAccess({
+      orderStatus: "active",
+      isSuspended: false,
+      expiresAt: "bukan-tanggal",
+      nowMs: NOW,
+    });
+    expect(result.allowed).toBe(false);
+    if (!result.allowed) {
+      expect(result.code).toBe("EXPIRED");
+      expect(result.message.length).toBeGreaterThan(0);
+    }
+  });
+
   it("mengembalikan EXPIRED bila status order adalah expired", () => {
     const result = evaluateGiftAccess({
       orderStatus: "expired",

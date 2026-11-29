@@ -637,5 +637,62 @@ describe("Integrasi Layanan Apps Script (Task 7)", () => {
       expect(res.ok).toBe(true);
       expect(res.data.priceIdr).toBe(35000);
     });
+
+    it("doPost yang memicu exception internal tidak membocorkan rawMsg ke klien dan mencatat error ke Logger.log", async () => {
+      setupGasGlobals({ scriptProperties: { HMAC_SECRET: VALID_SECRET } });
+      const globalAny = globalThis as Record<string, unknown>;
+      globalAny.SpreadsheetApp = {
+        openById: vi.fn(() => {
+          throw new Error("Detail internal spreadsheet rahasia");
+        }),
+        getActiveSpreadsheet: vi.fn(() => {
+          throw new Error("Detail internal spreadsheet rahasia");
+        }),
+      };
+
+      const { doPost } = await import("../src/Code");
+      const res = JSON.parse(
+        doPost({
+          postData: { contents: JSON.stringify({ action: "getPublicConfig" }) },
+        } as GoogleAppsScript.Events.DoPost).getContent(),
+      );
+
+      expect(res).toEqual({
+        ok: false,
+        error: {
+          code: "INTERNAL",
+          message: "Terjadi kesalahan internal pada server.",
+        },
+      });
+      expect(JSON.stringify(res)).not.toContain("Detail internal spreadsheet rahasia");
+      expect((globalAny.Logger as { log: ReturnType<typeof vi.fn> }).log).toHaveBeenCalledWith(
+        "Detail internal spreadsheet rahasia",
+      );
+
+      // Pastikan cabang RATE_LIMITED: di catch juga tidak diteruskan ke klien
+      globalAny.SpreadsheetApp = {
+        openById: vi.fn(() => {
+          throw new Error("RATE_LIMITED: pesan internal palsu");
+        }),
+        getActiveSpreadsheet: vi.fn(() => {
+          throw new Error("RATE_LIMITED: pesan internal palsu");
+        }),
+      };
+      const rateLikeRes = JSON.parse(
+        doPost({
+          postData: { contents: JSON.stringify({ action: "getPublicConfig" }) },
+        } as GoogleAppsScript.Events.DoPost).getContent(),
+      );
+      expect(rateLikeRes).toEqual({
+        ok: false,
+        error: {
+          code: "INTERNAL",
+          message: "Terjadi kesalahan internal pada server.",
+        },
+      });
+      expect((globalAny.Logger as { log: ReturnType<typeof vi.fn> }).log).toHaveBeenCalledWith(
+        "RATE_LIMITED: pesan internal palsu",
+      );
+    });
   });
 });

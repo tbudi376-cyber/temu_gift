@@ -29,8 +29,7 @@ export type VerifyUnlockTokenResult =
 export function assertValidHmacSecret(secret: string): void {
   if (
     typeof secret !== "string" ||
-    secret.trim().length === 0 ||
-    secret.length < MIN_HMAC_SECRET_LENGTH
+    secret.trim().length < MIN_HMAC_SECRET_LENGTH
   ) {
     throw new Error(
       `HMAC_SECRET tidak valid: minimal ${MIN_HMAC_SECRET_LENGTH} karakter dan tidak boleh kosong.`,

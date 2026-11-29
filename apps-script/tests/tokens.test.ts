@@ -51,6 +51,10 @@ describe("konstanta & assertValidHmacSecret", () => {
     expect(() => assertValidHmacSecret("a".repeat(15))).toThrow();
   });
 
+  it("menolak secret yang panjang totalnya >= 16 tetapi setelah trim() < 16 karakter", () => {
+    expect(() => assertValidHmacSecret("   pendek          ")).toThrow();
+  });
+
   it("menerima secret valid dengan panjang minimal 16 karakter", () => {
     expect(() => assertValidHmacSecret("a".repeat(16))).not.toThrow();
     expect(() => assertValidHmacSecret(VALID_SECRET)).not.toThrow();

@@ -151,12 +151,10 @@ export function doPost(
         errorResponse("SERVER_BUSY", "Server sedang sibuk, silakan coba lagi."),
       );
     }
-    if (rawMsg.startsWith("RATE_LIMITED:")) {
-      return jsonOutput(
-        errorResponse("RATE_LIMITED", rawMsg.replace(/^RATE_LIMITED:\s*/, "")),
-      );
-    }
-    return jsonOutput(errorResponse("INTERNAL", rawMsg));
+    Logger.log(rawMsg);
+    return jsonOutput(
+      errorResponse("INTERNAL", "Terjadi kesalahan internal pada server."),
+    );
   }
 }
 

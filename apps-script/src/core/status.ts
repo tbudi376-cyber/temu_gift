@@ -89,7 +89,7 @@ export function evaluateGiftAccess(input: {
   if (trimmedExpiresAt.length > 0) {
     const expiresMs = Date.parse(trimmedExpiresAt);
     const nowMs = input.nowMs ?? Date.now();
-    if (!Number.isNaN(expiresMs) && expiresMs <= nowMs) {
+    if (Number.isNaN(expiresMs) || expiresMs <= nowMs) {
       return {
         allowed: false,
         code: "EXPIRED",

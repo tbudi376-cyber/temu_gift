@@ -768,6 +768,67 @@ describe("handleGetGift", () => {
     }
   });
 
+  it("KEAMANAN (fail-closed): mengembalikan INTERNAL saat passwordHash kosong tetapi passwordSalt terisi tanpa membocorkan konten atau aset", () => {
+    const futureIsoLocal = new Date(BASE_NOW_MS + 10_000_000).toISOString();
+    const { deps, repo } = makeFixture({
+      gifts: [
+        {
+          publicId: "pub_orphan_salt",
+          orderCode: "TW-ORPHAN1",
+          customSlug: "slug-orphan-salt",
+          contentJson: makeSampleContentJson(),
+          themeJson: JSON.stringify({ presetId: "rose", motion: "calm" }),
+          passwordHash: "",
+          passwordSalt: "salt-yatim",
+          passwordHint: "Hint",
+          activatedAt: new Date(BASE_NOW_MS - 1000).toISOString(),
+          expiresAt: futureIsoLocal,
+          isSuspended: false,
+          viewCount: 0,
+          firstViewedAt: "",
+          lastViewedAt: "",
+        },
+      ],
+      orders: [
+        {
+          orderCode: "TW-ORPHAN1",
+          templateId: "birthday-story",
+          status: "active",
+          publicId: "pub_orphan_salt",
+        },
+      ],
+      assets: [
+        {
+          assetId: "ast_rahasia_01",
+          orderCode: "TW-ORPHAN1",
+          kind: "photo",
+          driveFileId: "1DRV_SECRET_PHOTO_ID_XYZ",
+          mime: "image/jpeg",
+          sizeBytes: 120_000,
+        },
+      ],
+    });
+
+    const getRes = handleGetGift({ slug: "slug-orphan-salt" }, deps);
+    expect(getRes.ok).toBe(false);
+    if (!getRes.ok) {
+      expect(getRes.error.code).toBe("INTERNAL");
+    }
+    const serialized = JSON.stringify(getRes);
+    expect(serialized).not.toContain("Sari Rahmawati");
+    expect(serialized).not.toContain("1DRV_SECRET_PHOTO_ID_XYZ");
+    expect(repo.findPhotoAssetsByOrderCode).toHaveBeenCalledTimes(0);
+
+    const unlockRes = handleUnlock(
+      { slug: "slug-orphan-salt", password: "apa" },
+      deps,
+    );
+    expect(unlockRes.ok).toBe(false);
+    if (!unlockRes.ok) {
+      expect(unlockRes.error.code).toBe("INTERNAL");
+    }
+  });
+
   it("mengabaikan aset milik order lain dan menolak gift dengan publicId kosong", () => {
     const futureIsoLocal = new Date(BASE_NOW_MS + 10_000_000).toISOString();
     const { deps } = makeFixture({

@@ -297,7 +297,7 @@ type PasswordProtectionState =
 function inspectPasswordProtection(gift: GiftRecord): PasswordProtectionState {
   const hasHash = gift.passwordHash.trim().length > 0;
   const hasSalt = gift.passwordSalt.trim().length > 0;
-  if (hasHash && !hasSalt) {
+  if (hasHash !== hasSalt) {
     return {
       kind: "corrupt",
       response: errorResponse(
