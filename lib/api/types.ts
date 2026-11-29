@@ -1,3 +1,5 @@
+import type { GiftThemeConfig } from "../themes";
+
 export type ApiErrorCode =
   | "INVALID_INPUT"
   | "NOT_FOUND"
@@ -27,50 +29,89 @@ export interface PingResult {
   serverMs: number;
 }
 
-export interface SpikeLatencyResult {
-  status: "ok";
-  coldStartHint: boolean;
-  sheetReadMs: number;
-  serverMs: number;
-  templateRows: number;
-  giftRows: number;
-  timestamp: string;
+export interface PublicTemplateItem {
+  id: string;
+  name: string;
+  description: string;
+  schemaVersion: number;
+  isActive: boolean;
+  sortOrder: number;
 }
 
-export type SpikeImageMime = "image/jpeg" | "image/png" | "image/webp";
-
-export interface SpikeUploadInput {
-  spikeKey: string;
-  filename: string;
-  mime: SpikeImageMime;
-  dataBase64: string;
+export interface PublicMusicTrack {
+  trackId: string;
+  title: string;
+  artist: string;
+  licenseSource: string;
+  licenseUrl: string;
+  filePath: string;
+  mood: string;
+  durationSec: number;
+  isActive: boolean;
 }
 
-export interface SpikeUploadResult {
-  fileId: string;
-  filename: string;
-  mime: string;
-  sizeBytes: number;
-  thumbnailUrl: string;
-  serverMs: number;
+export interface PublicConfigData {
+  priceIdr: number;
+  adminWa: string;
+  qrisUrl: string;
+  payInstructions: string;
+  termsVersion: string;
+  activeDays: number;
+  draftDays: number;
+  graceDays: number;
+  templates: PublicTemplateItem[];
+  musicTracks: PublicMusicTrack[];
 }
 
-export interface SpikeCleanupInput {
-  spikeKey: string;
-  fileIds?: string[];
+export interface LockedGiftData {
+  locked: true;
+  publicId: string;
+  templateId: string;
+  theme: GiftThemeConfig;
+  hint: string;
 }
 
-export interface SpikeCleanupResult {
-  removedCount: number;
-  failedIds: string[];
-  serverMs: number;
+export interface UnlockedGiftData {
+  locked: false;
+  publicId: string;
+  templateId: string;
+  theme: GiftThemeConfig;
+  content: Record<string, unknown>;
+  photoUrls: Record<string, string>;
+  musicTrack: PublicMusicTrack | null;
+  expiresAt: string;
+}
+
+export type GetGiftResult = LockedGiftData | UnlockedGiftData;
+
+export interface GetGiftInput {
+  slug: string;
+  unlockToken?: string;
+}
+
+export interface UnlockInput {
+  slug: string;
+  password: string;
+}
+
+export interface UnlockResult {
+  unlockToken: string;
+  expiresAt: number;
+}
+
+export interface ViewInput {
+  publicId: string;
+  viewerKey: string;
+}
+
+export interface ViewResult {
+  counted: boolean;
 }
 
 export interface GiftApi {
   ping(): Promise<ApiResponse<PingResult>>;
-  spikeLatency(): Promise<ApiResponse<SpikeLatencyResult>>;
-  spikeUpload(input: SpikeUploadInput): Promise<ApiResponse<SpikeUploadResult>>;
-  spikeCleanup(
-    input: SpikeCleanupInput,
-  ): Promise<ApiResponse<SpikeCleanupResult>>;
+  getPublicConfig(): Promise<ApiResponse<PublicConfigData>>;
+  getGift(input: GetGiftInput): Promise<ApiResponse<GetGiftResult>>;
+  unlock(input: UnlockInput): Promise<ApiResponse<UnlockResult>>;
+  view(input: ViewInput): Promise<ApiResponse<ViewResult>>;
 }

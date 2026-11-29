@@ -1,11 +1,12 @@
 import type {
   ApiErrorCode,
   ApiResponse,
+  GetGiftResult,
   GiftApi,
   PingResult,
-  SpikeCleanupResult,
-  SpikeLatencyResult,
-  SpikeUploadResult,
+  PublicConfigData,
+  UnlockResult,
+  ViewResult,
 } from "./types";
 
 const KNOWN_ERROR_CODES = new Set<ApiErrorCode>([
@@ -125,18 +126,21 @@ export function createGasApi(explicitUrl?: string): GiftApi {
 
   return {
     ping: () => postAction<PingResult>("ping"),
-    spikeLatency: () => postAction<SpikeLatencyResult>("spike_latency"),
-    spikeUpload: (input) =>
-      postAction<SpikeUploadResult>("spike_upload", {
-        spikeKey: input.spikeKey,
-        filename: input.filename,
-        mime: input.mime,
-        dataBase64: input.dataBase64,
+    getPublicConfig: () => postAction<PublicConfigData>("getPublicConfig"),
+    getGift: (input) =>
+      postAction<GetGiftResult>("getGift", {
+        slug: input.slug,
+        ...(input.unlockToken ? { unlockToken: input.unlockToken } : {}),
       }),
-    spikeCleanup: (input) =>
-      postAction<SpikeCleanupResult>("spike_cleanup", {
-        spikeKey: input.spikeKey,
-        fileIds: input.fileIds,
+    unlock: (input) =>
+      postAction<UnlockResult>("unlock", {
+        slug: input.slug,
+        password: input.password,
+      }),
+    view: (input) =>
+      postAction<ViewResult>("view", {
+        publicId: input.publicId,
+        viewerKey: input.viewerKey,
       }),
   };
 }
