@@ -1,11 +1,22 @@
 import type {
   ApiErrorCode,
   ApiResponse,
+  CheckSlugResult,
+  CreateOrderResult,
+  DeletePhotoResult,
   GetGiftResult,
+  GetOrderResult,
+  GetPreviewResult,
   GiftApi,
   PingResult,
   PublicConfigData,
+  SaveOrderInput,
+  SaveOrderResult,
+  SubmitOrderResult,
+  TrackOrderResult,
   UnlockResult,
+  UploadPaymentProofResult,
+  UploadPhotoResult,
   ViewResult,
 } from "./types";
 
@@ -46,6 +57,45 @@ function isApiResponse<T>(value: unknown): value is ApiResponse<T> {
     return true;
   }
   return false;
+}
+
+function pickOrderMutationFields(
+  input: Omit<SaveOrderInput, "orderCode" | "token">,
+): Record<string, unknown> {
+  return {
+    ...(input.buyerName !== undefined ? { buyerName: input.buyerName } : {}),
+    ...(input.buyerWhatsapp !== undefined
+      ? { buyerWhatsapp: input.buyerWhatsapp }
+      : {}),
+    ...(input.theme !== undefined ? { theme: input.theme } : {}),
+    ...(input.content !== undefined ? { content: input.content } : {}),
+    ...(input.customSlug !== undefined
+      ? { customSlug: input.customSlug }
+      : {}),
+    ...(input.password !== undefined ? { password: input.password } : {}),
+    ...(input.passwordHint !== undefined
+      ? { passwordHint: input.passwordHint }
+      : {}),
+    ...(input.clearPassword !== undefined
+      ? { clearPassword: input.clearPassword }
+      : {}),
+  };
+}
+
+function buildImageUploadPayload(input: {
+  orderCode: string;
+  token: string;
+  filename: string;
+  mime: string;
+  dataBase64: string;
+}): Record<string, unknown> {
+  return {
+    orderCode: input.orderCode,
+    ...(input.token ? { token: input.token } : {}),
+    filename: input.filename,
+    mime: input.mime,
+    dataBase64: input.dataBase64,
+  };
 }
 
 export function createGasApi(explicitUrl?: string): GiftApi {
@@ -141,6 +191,65 @@ export function createGasApi(explicitUrl?: string): GiftApi {
       postAction<ViewResult>("view", {
         publicId: input.publicId,
         viewerKey: input.viewerKey,
+      }),
+    createOrder: (input) =>
+      postAction<CreateOrderResult>("createOrder", {
+        templateId: input.templateId,
+        ...(input.turnstileToken
+          ? { turnstileToken: input.turnstileToken }
+          : {}),
+        ...(input.honeypot !== undefined ? { honeypot: input.honeypot } : {}),
+      }),
+    getOrder: (input) =>
+      postAction<GetOrderResult>("getOrder", {
+        orderCode: input.orderCode,
+        ...(input.token ? { token: input.token } : {}),
+      }),
+    saveOrder: (input) =>
+      postAction<SaveOrderResult>("saveOrder", {
+        orderCode: input.orderCode,
+        ...(input.token ? { token: input.token } : {}),
+        ...pickOrderMutationFields(input),
+      }),
+    submitOrder: (input) =>
+      postAction<SubmitOrderResult>("submitOrder", {
+        orderCode: input.orderCode,
+        ...(input.token ? { token: input.token } : {}),
+        acceptedTerms: input.acceptedTerms,
+        ...pickOrderMutationFields(input),
+      }),
+    uploadPhoto: (input) =>
+      postAction<UploadPhotoResult>(
+        "uploadPhoto",
+        buildImageUploadPayload(input),
+      ),
+    deletePhoto: (input) =>
+      postAction<DeletePhotoResult>("deletePhoto", {
+        orderCode: input.orderCode,
+        ...(input.token ? { token: input.token } : {}),
+        assetId: input.assetId,
+      }),
+    uploadPaymentProof: (input) =>
+      postAction<UploadPaymentProofResult>(
+        "uploadPaymentProof",
+        buildImageUploadPayload(input),
+      ),
+    track: (input) =>
+      postAction<TrackOrderResult>("track", {
+        orderCode: input.orderCode,
+      }),
+    getPreview: (input) =>
+      postAction<GetPreviewResult>("getPreview", {
+        orderCode: input.orderCode,
+        ...(input.token ? { token: input.token } : {}),
+      }),
+    checkSlugAvailability: (input) =>
+      postAction<CheckSlugResult>("checkSlugAvailability", {
+        slug: input.slug,
+        ...(input.excludeOrderCode
+          ? { excludeOrderCode: input.excludeOrderCode }
+          : {}),
+        ...(input.token ? { token: input.token } : {}),
       }),
   };
 }
