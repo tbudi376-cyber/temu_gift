@@ -25,8 +25,8 @@ import { getTemplate } from "@/templates";
 
 type PreviewPageState =
   | { status: "loading" }
-  | { status: "error"; code: ApiErrorCode; message: string }
-  | { status: "ready"; preview: GetPreviewResult };
+  | { status: "error"; requestKey: string; code: ApiErrorCode; message: string }
+  | { status: "ready"; requestKey: string; preview: GetPreviewResult };
 
 function subscribeLocation(callback: () => void): () => void {
   window.addEventListener("popstate", callback);
@@ -219,6 +219,7 @@ export default function PreviewPage() {
     ? extractOrderCodeFromPreviewPath(pathname)
     : "";
   const token = isHydrated ? extractTokenFromSearch(search) : "";
+  const currentRequestKey = orderCode && token ? `${orderCode}:${token}` : "";
 
   const [retryNonce, setRetryNonce] = useState(0);
   const [pageState, setPageState] = useState<PreviewPageState>({
@@ -230,6 +231,7 @@ export default function PreviewPage() {
       return;
     }
 
+    const requestKey = `${orderCode}:${token}`;
     let cancelled = false;
 
     async function loadPreview() {
@@ -242,6 +244,7 @@ export default function PreviewPage() {
       if (!response.ok) {
         setPageState({
           status: "error",
+          requestKey,
           code: response.error.code,
           message: response.error.message,
         });
@@ -250,6 +253,7 @@ export default function PreviewPage() {
 
       setPageState({
         status: "ready",
+        requestKey,
         preview: response.data,
       });
     }
@@ -300,7 +304,7 @@ export default function PreviewPage() {
   const manageHref = buildManageHref(orderCode, token);
   const trackHref = `/lacak/${encodeURIComponent(orderCode)}`;
 
-  if (pageState.status === "loading") {
+  if (pageState.status === "loading" || pageState.requestKey !== currentRequestKey) {
     return (
       <ThemeProvider theme={{ presetId: "rose", motion: "calm" }}>
         <PreviewLoadingScreen />

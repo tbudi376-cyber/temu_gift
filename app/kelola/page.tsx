@@ -56,9 +56,10 @@ type ManageTab = "payment" | "edit";
 
 type KelolaPageState =
   | { status: "loading" }
-  | { status: "error"; code: ApiErrorCode; message: string }
+  | { status: "error"; requestKey: string; code: ApiErrorCode; message: string }
   | {
       status: "ready";
+      requestKey: string;
       order: GetOrderResult;
       config: PublicConfigData | null;
       configWarning: string | null;
@@ -548,11 +549,13 @@ export default function KelolaPage() {
     ? extractOrderCodeFromManagePath(pathname)
     : "";
   const token = isHydrated ? extractTokenFromSearch(search) : "";
+  const currentRequestKey = orderCode && token ? `${orderCode}:${token}` : "";
 
   const proofInputId = useId();
   const paymentTabRef = useRef<HTMLButtonElement | null>(null);
   const editTabRef = useRef<HTMLButtonElement | null>(null);
   const isMountedRef = useRef(true);
+  const refreshEpochRef = useRef(0);
 
   const [retryNonce, setRetryNonce] = useState(0);
   const [pageState, setPageState] = useState<KelolaPageState>({
@@ -567,7 +570,6 @@ export default function KelolaPage() {
     kind: "idle",
   });
   const [paymentBanner, setPaymentBanner] = useState<string | null>(null);
-  const [formVersion, setFormVersion] = useState(0);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -577,10 +579,13 @@ export default function KelolaPage() {
   }, []);
 
   useEffect(() => {
+    refreshEpochRef.current += 1;
+
     if (!orderCode || !token) {
       return;
     }
 
+    const requestKey = `${orderCode}:${token}`;
     let cancelled = false;
 
     async function loadOrderAndConfig() {
@@ -596,6 +601,7 @@ export default function KelolaPage() {
       if (!orderRes.ok) {
         setPageState({
           status: "error",
+          requestKey,
           code: orderRes.error.code,
           message: orderRes.error.message,
         });
@@ -604,6 +610,7 @@ export default function KelolaPage() {
 
       setPageState({
         status: "ready",
+        requestKey,
         order: orderRes.data,
         config: configRes.ok ? configRes.data : null,
         configWarning: configRes.ok
@@ -616,10 +623,13 @@ export default function KelolaPage() {
 
     return () => {
       cancelled = true;
+      refreshEpochRef.current += 1;
     };
   }, [orderCode, token, retryNonce]);
 
   const handleRetryLoad = () => {
+    refreshEpochRef.current += 1;
+    setFailedQrisUrl(null);
     setPageState({ status: "loading" });
     setRetryNonce((prev) => prev + 1);
   };
@@ -628,12 +638,18 @@ export default function KelolaPage() {
     if (!orderCode || !token) {
       return;
     }
+    const epoch = refreshEpochRef.current;
+    const requestKey = `${orderCode}:${token}`;
     const orderRes = await giftApi.getOrder({ orderCode, token });
-    if (!isMountedRef.current || !orderRes.ok) {
+    if (
+      !isMountedRef.current ||
+      epoch !== refreshEpochRef.current ||
+      !orderRes.ok
+    ) {
       return;
     }
     setPageState((prev) => {
-      if (prev.status !== "ready") {
+      if (prev.status !== "ready" || prev.requestKey !== requestKey) {
         return prev;
       }
       return {
@@ -641,7 +657,6 @@ export default function KelolaPage() {
         order: orderRes.data,
       };
     });
-    setFormVersion((prev) => prev + 1);
   }, [orderCode, token]);
 
   const processPaymentProofFile = useCallback(
@@ -650,6 +665,8 @@ export default function KelolaPage() {
         return;
       }
 
+      const epoch = refreshEpochRef.current;
+      const requestKey = `${orderCode}:${token}`;
       const displayFilename = file.name.trim() || "bukti-bayar.jpg";
       setLastProofFile(file);
       setPaymentBanner(null);
@@ -659,7 +676,7 @@ export default function KelolaPage() {
       try {
         compressed = await compressImageForUpload(file, "payment_proof");
       } catch (err) {
-        if (!isMountedRef.current) {
+        if (!isMountedRef.current || epoch !== refreshEpochRef.current) {
           return;
         }
         setProofUploadState({
@@ -673,7 +690,7 @@ export default function KelolaPage() {
         return;
       }
 
-      if (!isMountedRef.current) {
+      if (!isMountedRef.current || epoch !== refreshEpochRef.current) {
         return;
       }
 
@@ -690,7 +707,7 @@ export default function KelolaPage() {
         dataBase64: compressed.dataBase64,
       });
 
-      if (!isMountedRef.current) {
+      if (!isMountedRef.current || epoch !== refreshEpochRef.current) {
         return;
       }
 
@@ -703,10 +720,11 @@ export default function KelolaPage() {
         return;
       }
 
+      refreshEpochRef.current += 1;
       setLastProofFile(null);
       setProofUploadState({ kind: "idle" });
       setPageState((prev) => {
-        if (prev.status !== "ready") {
+        if (prev.status !== "ready" || prev.requestKey !== requestKey) {
           return prev;
         }
         return {
@@ -814,6 +832,8 @@ export default function KelolaPage() {
   );
 
   const handleOpenManualLink = useCallback((nextCode: string, nextToken: string) => {
+    refreshEpochRef.current += 1;
+    setFailedQrisUrl(null);
     setPageState({ status: "loading" });
     setActiveTabOverride(null);
     setPaymentBanner(null);
@@ -844,7 +864,7 @@ export default function KelolaPage() {
     );
   }
 
-  if (pageState.status === "loading") {
+  if (pageState.status === "loading" || pageState.requestKey !== currentRequestKey) {
     return (
       <ThemeProvider theme={DEFAULT_THEME}>
         <KelolaLoadingScreen />
@@ -1321,7 +1341,9 @@ export default function KelolaPage() {
           ) : null}
 
           {/* Detail pembayaran, QRIS, instruksi, dan unggah bukti */}
-          {normalizedStatus !== "active" && normalizedStatus !== "expired" ? (
+          {normalizedStatus !== "active" &&
+          normalizedStatus !== "expired" &&
+          normalizedStatus !== "deleted" ? (
             <section
               aria-label="Informasi pembayaran"
               className="divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)] bg-[var(--surface)]"
@@ -1335,7 +1357,7 @@ export default function KelolaPage() {
                   <p className="text-xl font-semibold text-[var(--primary)] sm:text-2xl">
                     {effectivePriceIdr > 0
                       ? formatRupiah(effectivePriceIdr)
-                      : "Rp35.000"}
+                      : "Menyesuaikan paket aktif"}
                   </p>
                 </div>
 
@@ -1570,7 +1592,7 @@ export default function KelolaPage() {
             className="mt-6"
           >
             <DynamicForm
-              key={`${order.orderCode}-${formVersion}`}
+              key={order.orderCode}
               template={template}
               mode="buyer"
               orderCode={order.orderCode}
