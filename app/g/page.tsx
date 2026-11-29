@@ -1,9 +1,46 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import {
+  AlertCircle,
+  Clock,
+  Gift,
+  Link2Off,
+  PauseCircle,
+  RefreshCw,
+} from "lucide-react";
+import { MusicPlayer } from "@/components/gift/MusicPlayer";
+import { SceneRunner } from "@/components/gift/SceneRunner";
+import { ThemeProvider } from "@/components/gift/ThemeProvider";
+import {
+  giftApi,
+  type ApiErrorCode,
+  type GetGiftResult,
+} from "@/lib/api";
+import { getTemplate } from "@/templates";
+import {
+  UnlockScene,
+  type UnlockSubmitResult,
+} from "@/templates/birthday-story/scenes/UnlockScene";
 
-const DRIVE_ID_PATTERN = /^[A-Za-z0-9_-]{10,120}$/;
+const UNLOCK_STORAGE_PREFIX = "twg_unlock_";
+const VIEW_DEDUP_PREFIX = "twg_view_";
+const VIEWER_KEY_STORAGE = "twg_viewer_key";
+const VIEW_DEDUP_MS = 30 * 60 * 1000;
+
+type GiftErrorCode = ApiErrorCode | "TEMPLATE_MISSING" | "CONTENT_INVALID";
+
+type GiftPageState =
+  | { status: "loading" }
+  | { status: "error"; code: GiftErrorCode; message: string }
+  | { status: "ready"; gift: GetGiftResult };
 
 function subscribeNoop(): () => void {
   return () => {};
@@ -16,91 +53,515 @@ function extractSlugFromPathname(pathname: string): string {
   }
   const rawSlug = withoutTrailing.slice(3);
   try {
-    return decodeURIComponent(rawSlug);
+    return decodeURIComponent(rawSlug).trim();
   } catch {
-    return rawSlug;
+    return rawSlug.trim();
   }
 }
 
-export default function GiftPlaceholderPage() {
+function getUnlockStorageKey(slug: string): string {
+  return `${UNLOCK_STORAGE_PREFIX}${encodeURIComponent(slug)}`;
+}
+
+function readStoredUnlockToken(slug: string): string | undefined {
+  if (!slug || typeof window === "undefined") {
+    return undefined;
+  }
+  const key = getUnlockStorageKey(slug);
+  try {
+    const raw = window.sessionStorage.getItem(key);
+    if (!raw) {
+      return undefined;
+    }
+    const parsed = JSON.parse(raw) as { token?: unknown; expiresAt?: unknown };
+    if (
+      typeof parsed?.token === "string" &&
+      parsed.token.length > 0 &&
+      typeof parsed.expiresAt === "number" &&
+      parsed.expiresAt > Date.now()
+    ) {
+      return parsed.token;
+    }
+    window.sessionStorage.removeItem(key);
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function writeStoredUnlockToken(
+  slug: string,
+  token: string,
+  expiresAt: number,
+): void {
+  if (!slug || typeof window === "undefined") {
+    return;
+  }
+  try {
+    window.sessionStorage.setItem(
+      getUnlockStorageKey(slug),
+      JSON.stringify({ token, expiresAt }),
+    );
+  } catch {
+    // Abaikan bila sessionStorage dibatasi (mis. Safari private mode)
+  }
+}
+
+function clearStoredUnlockToken(slug: string): void {
+  if (!slug || typeof window === "undefined") {
+    return;
+  }
+  try {
+    window.sessionStorage.removeItem(getUnlockStorageKey(slug));
+  } catch {
+    // Abaikan bila sessionStorage tidak tersedia
+  }
+}
+
+function getOrCreateViewerKey(): string {
+  const fallback = () =>
+    `vk-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
+  if (typeof window === "undefined") {
+    return fallback();
+  }
+
+  try {
+    const existing = window.localStorage.getItem(VIEWER_KEY_STORAGE);
+    if (existing && existing.trim().length > 0) {
+      return existing;
+    }
+    const created =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : fallback();
+    window.localStorage.setItem(VIEWER_KEY_STORAGE, created);
+    return created;
+  } catch {
+    return fallback();
+  }
+}
+
+function shouldRecordView(publicId: string): boolean {
+  if (typeof window === "undefined") {
+    return false;
+  }
+  try {
+    const raw = window.localStorage.getItem(`${VIEW_DEDUP_PREFIX}${publicId}`);
+    if (!raw) {
+      return true;
+    }
+    const lastRecordedAt = Number(raw);
+    if (
+      Number.isFinite(lastRecordedAt) &&
+      Date.now() - lastRecordedAt < VIEW_DEDUP_MS
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+function markViewRecorded(publicId: string): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  try {
+    window.localStorage.setItem(
+      `${VIEW_DEDUP_PREFIX}${publicId}`,
+      String(Date.now()),
+    );
+  } catch {
+    // Abaikan bila localStorage tidak tersedia
+  }
+}
+
+function GiftLoadingScreen() {
+  return (
+    <main className="mx-auto flex min-h-[100dvh] w-full max-w-xl flex-col items-center justify-center px-5 py-10 text-center">
+      <div
+        role="status"
+        aria-live="polite"
+        className="w-full max-w-sm rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-6 py-8"
+      >
+        <div
+          aria-hidden="true"
+          className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--bg)] text-[var(--primary)] motion-safe:animate-pulse"
+        >
+          <Gift className="h-6 w-6" />
+        </div>
+        <h1 className="font-serif text-2xl font-semibold text-[var(--text)]">
+          Menyiapkan hadiahmu...
+        </h1>
+        <p className="mt-2.5 text-base leading-relaxed text-[var(--muted)]">
+          Membuka cerita dan kenangan spesial untukmu. Tunggu sebentar, ya.
+        </p>
+      </div>
+    </main>
+  );
+}
+
+interface GiftStatusScreenProps {
+  icon: "expired" | "suspended" | "not_found" | "incomplete" | "error";
+  title: string;
+  description: string;
+  onRetry?: () => void;
+  showDemoLink?: boolean;
+}
+
+function GiftStatusScreen({
+  icon,
+  title,
+  description,
+  onRetry,
+  showDemoLink = false,
+}: GiftStatusScreenProps) {
+  const IconComponent =
+    icon === "expired"
+      ? Clock
+      : icon === "suspended"
+        ? PauseCircle
+        : icon === "incomplete" || icon === "not_found"
+          ? Link2Off
+          : AlertCircle;
+
+  return (
+    <main className="mx-auto flex min-h-[100dvh] w-full max-w-xl flex-col items-center justify-center px-5 py-10 text-center">
+      <section className="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-8">
+        <div
+          aria-hidden="true"
+          className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--bg)] text-[var(--primary)]"
+        >
+          <IconComponent className="h-5 w-5" />
+        </div>
+
+        <h1 className="font-serif text-2xl font-semibold leading-snug text-[var(--text)]">
+          {title}
+        </h1>
+        <p className="mt-3 text-base leading-relaxed text-[var(--muted)]">
+          {description}
+        </p>
+
+        <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-center">
+          {onRetry ? (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-5 py-2.5 text-base font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+            >
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+              <span>Coba Lagi</span>
+            </button>
+          ) : null}
+
+          {showDemoLink ? (
+            <Link
+              href="/demo/birthday-story"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[var(--primary)] px-5 py-2.5 text-base font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+            >
+              Lihat Contoh Demo
+            </Link>
+          ) : null}
+
+          <Link
+            href="/"
+            className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--bg)] px-5 py-2.5 text-base font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+          >
+            Kembali ke Beranda
+          </Link>
+        </div>
+      </section>
+    </main>
+  );
+}
+
+export default function GiftPage() {
   const pathname = useSyncExternalStore(
     subscribeNoop,
     () => window.location.pathname,
     () => "",
   );
-  const search = useSyncExternalStore(
-    subscribeNoop,
-    () => window.location.search,
-    () => "",
-  );
 
-  const slug = pathname ? extractSlugFromPathname(pathname) : "";
-  const rawImgParam = search ? new URLSearchParams(search).get("img") ?? "" : "";
-  const validDriveId = DRIVE_ID_PATTERN.test(rawImgParam) ? rawImgParam : "";
-  const thumbnailUrl = validDriveId
-    ? `https://drive.google.com/thumbnail?id=${encodeURIComponent(validDriveId)}&sz=w1600`
-    : "";
+  const isHydrated = pathname !== "";
+  const slug = isHydrated ? extractSlugFromPathname(pathname) : "";
 
-  const [imgStatus, setImgStatus] = useState<"idle" | "loaded" | "error">(
-    "idle",
-  );
+  const [retryNonce, setRetryNonce] = useState(0);
+  const [pageState, setPageState] = useState<GiftPageState>({
+    status: "loading",
+  });
+  const recordedPublicIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!slug) {
+      return;
+    }
+
+    let cancelled = false;
+
+    async function loadGift() {
+      const storedToken = readStoredUnlockToken(slug);
+      const res = await giftApi.getGift({
+        slug,
+        unlockToken: storedToken,
+      });
+
+      if (cancelled) {
+        return;
+      }
+
+      if (!res.ok) {
+        if (
+          res.error.code === "EXPIRED" ||
+          res.error.code === "SUSPENDED" ||
+          res.error.code === "NOT_FOUND"
+        ) {
+          clearStoredUnlockToken(slug);
+        }
+        setPageState({
+          status: "error",
+          code: res.error.code,
+          message: res.error.message,
+        });
+        return;
+      }
+
+      if (res.data.locked && storedToken) {
+        clearStoredUnlockToken(slug);
+      }
+
+      setPageState({ status: "ready", gift: res.data });
+    }
+
+    void loadGift();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [slug, retryNonce]);
+
+  const activePublicId =
+    pageState.status === "ready" && !pageState.gift.locked
+      ? pageState.gift.publicId
+      : null;
+
+  const handleFirstSceneStart = useCallback(() => {
+    if (!activePublicId) {
+      return;
+    }
+    if (recordedPublicIdsRef.current.has(activePublicId)) {
+      return;
+    }
+    if (!shouldRecordView(activePublicId)) {
+      recordedPublicIdsRef.current.add(activePublicId);
+      return;
+    }
+
+    recordedPublicIdsRef.current.add(activePublicId);
+    const viewerKey = getOrCreateViewerKey();
+    markViewRecorded(activePublicId);
+    void giftApi.view({ publicId: activePublicId, viewerKey }).catch(() => {});
+  }, [activePublicId]);
+
+  const handleRetry = () => {
+    setPageState({ status: "loading" });
+    setRetryNonce((prev) => prev + 1);
+  };
+
+  const handleUnlockSubmit = async (
+    password: string,
+  ): Promise<UnlockSubmitResult> => {
+    const unlockRes = await giftApi.unlock({ slug, password });
+
+    if (!unlockRes.ok) {
+      if (unlockRes.error.code === "RATE_LIMITED") {
+        return {
+          ok: false,
+          rateLimited: true,
+          errorMessage: unlockRes.error.message,
+        };
+      }
+      return {
+        ok: false,
+        errorMessage: unlockRes.error.message,
+      };
+    }
+
+    writeStoredUnlockToken(
+      slug,
+      unlockRes.data.unlockToken,
+      unlockRes.data.expiresAt,
+    );
+
+    const nextGiftRes = await giftApi.getGift({
+      slug,
+      unlockToken: unlockRes.data.unlockToken,
+    });
+
+    if (!nextGiftRes.ok) {
+      if (
+        nextGiftRes.error.code === "EXPIRED" ||
+        nextGiftRes.error.code === "SUSPENDED" ||
+        nextGiftRes.error.code === "NOT_FOUND"
+      ) {
+        clearStoredUnlockToken(slug);
+        setPageState({
+          status: "error",
+          code: nextGiftRes.error.code,
+          message: nextGiftRes.error.message,
+        });
+        return { ok: true };
+      }
+
+      return {
+        ok: false,
+        errorMessage: nextGiftRes.error.message,
+      };
+    }
+
+    setPageState({ status: "ready", gift: nextGiftRes.data });
+    return { ok: true };
+  };
+
+  const activeTheme =
+    pageState.status === "ready" ? pageState.gift.theme : undefined;
+
+  if (!isHydrated) {
+    return (
+      <ThemeProvider>
+        <GiftLoadingScreen />
+      </ThemeProvider>
+    );
+  }
+
+  if (!slug) {
+    return (
+      <ThemeProvider>
+        <GiftStatusScreen
+          icon="incomplete"
+          title="Tautan gift tidak lengkap"
+          description="Alamat ini belum menyertakan kode gift. Pastikan kamu membuka tautan lengkap yang dibagikan oleh pengirim, atau jelajahi contoh demo kami."
+          showDemoLink
+        />
+      </ThemeProvider>
+    );
+  }
+
+  if (pageState.status === "loading") {
+    return (
+      <ThemeProvider>
+        <GiftLoadingScreen />
+      </ThemeProvider>
+    );
+  }
+
+  if (pageState.status === "error") {
+    if (pageState.code === "EXPIRED") {
+      return (
+        <ThemeProvider>
+          <GiftStatusScreen
+            icon="expired"
+            title="Masa aktif gift telah berakhir"
+            description="Halaman hadiah ini sudah melewati masa aktifnya dan sedang berada dalam masa tenggang atau telah diarsipkan. Jika kamu pengirimnya, hubungi admin untuk informasi perpanjangan masa aktif."
+          />
+        </ThemeProvider>
+      );
+    }
+
+    if (pageState.code === "SUSPENDED") {
+      return (
+        <ThemeProvider>
+          <GiftStatusScreen
+            icon="suspended"
+            title="Gift ini sedang ditangguhkan sementara"
+            description="Akses ke halaman hadiah ini sedang dibatasi sementara waktu. Silakan hubungi pengirim atau admin apabila memerlukan bantuan lebih lanjut."
+          />
+        </ThemeProvider>
+      );
+    }
+
+    if (pageState.code === "NOT_FOUND") {
+      return (
+        <ThemeProvider>
+          <GiftStatusScreen
+            icon="not_found"
+            title="Gift tidak ditemukan"
+            description="Periksa kembali tautan yang kamu buka—pastikan seluruh alamat tersalin lengkap tanpa ada karakter yang terpotong."
+            showDemoLink
+          />
+        </ThemeProvider>
+      );
+    }
+
+    return (
+      <ThemeProvider>
+        <GiftStatusScreen
+          icon="error"
+          title="Belum berhasil memuat gift"
+          description={
+            pageState.message ||
+            "Koneksi sedang sibuk atau terganggu. Ketuk tombol di bawah untuk mencoba membuka hadiah kembali."
+          }
+          onRetry={handleRetry}
+        />
+      </ThemeProvider>
+    );
+  }
+
+  const { gift } = pageState;
+
+  if (gift.locked) {
+    return (
+      <ThemeProvider theme={activeTheme}>
+        <UnlockScene
+          hint={gift.hint}
+          onSubmitPassword={handleUnlockSubmit}
+        />
+      </ThemeProvider>
+    );
+  }
+
+  const template = getTemplate(gift.templateId);
+  if (!template) {
+    return (
+      <ThemeProvider theme={activeTheme}>
+        <GiftStatusScreen
+          icon="error"
+          title="Template gift belum tersedia"
+          description="Format template pada tautan hadiah ini tidak dikenali oleh pemutar saat ini."
+        />
+      </ThemeProvider>
+    );
+  }
+
+  const parsedContent = template.contentSchema.safeParse(gift.content);
+  if (!parsedContent.success) {
+    return (
+      <ThemeProvider theme={activeTheme}>
+        <GiftStatusScreen
+          icon="error"
+          title="Isi gift belum dapat ditampilkan"
+          description="Data cerita pada hadiah ini mengalami kendala format saat dimuat. Silakan coba muat ulang beberapa saat lagi."
+          onRetry={handleRetry}
+        />
+      </ThemeProvider>
+    );
+  }
 
   return (
-    <main className="mx-auto max-w-xl px-4 py-10 space-y-6">
-      <div className="space-y-2 border-b border-stone-200 pb-4">
-        <p className="text-xs font-semibold uppercase tracking-wider text-stone-500">
-          Fase 0 · Placeholder Rute Gift
-        </p>
-        <h1 className="text-2xl font-bold text-stone-900">
-          Verifikasi Rute <code>/g/*</code> &amp; Foto Drive
-        </h1>
-      </div>
-
-      <section className="rounded-xl border border-stone-200 bg-white p-4 space-y-2 text-sm">
-        <p>
-          <span className="font-medium text-stone-600">Pathname:</span>{" "}
-          <code className="rounded bg-stone-100 px-1.5 py-0.5">
-            {pathname || "(memuat di browser...)"}
-          </code>
-        </p>
-        <p>
-          <span className="font-medium text-stone-600">Slug terbaca:</span>{" "}
-          <code className="rounded bg-stone-100 px-1.5 py-0.5">
-            {slug || "(kosong — tambahkan /g/<slug>)"}
-          </code>
-        </p>
-      </section>
-
-      {thumbnailUrl && (
-        <section className="rounded-xl border border-stone-200 bg-white p-4 space-y-3">
-          <h2 className="text-base font-semibold">
-            Spike (e) — Pratinjau Thumbnail Google Drive
-          </h2>
-          <p className="break-all text-xs text-stone-600">{thumbnailUrl}</p>
-          <p className="text-sm font-medium">
-            Status muat gambar:{" "}
-            {imgStatus === "loaded"
-              ? "Berhasil tampil"
-              : imgStatus === "error"
-                ? "Gagal dimuat (periksa akses Drive atau CSP)"
-                : "Memuat..."}
-          </p>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={thumbnailUrl}
-            alt="Gambar uji spike Google Drive"
-            onLoad={() => setImgStatus("loaded")}
-            onError={() => setImgStatus("error")}
-            className="w-full rounded-lg border border-stone-200 object-contain"
-          />
-        </section>
-      )}
-
-      <div>
-        <Link href="/" className="text-sm text-stone-700 underline">
-          Kembali ke Panel Uji Spike
-        </Link>
-      </div>
-    </main>
+    <ThemeProvider theme={activeTheme}>
+      <SceneRunner
+        key={gift.publicId}
+        template={template}
+        content={parsedContent.data}
+        photoUrls={gift.photoUrls}
+        onFirstSceneStart={handleFirstSceneStart}
+      />
+      <MusicPlayer
+        music={parsedContent.data.music}
+        musicTrack={gift.musicTrack}
+      />
+    </ThemeProvider>
   );
 }
