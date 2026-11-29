@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { ArrowLeft, Eye } from "lucide-react";
 
 export interface WatermarkProps {
@@ -53,13 +52,13 @@ export function Watermark({
           </div>
 
           {cleanBackHref ? (
-            <Link
+            <a
               href={cleanBackHref}
               className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[var(--muted)]/70 bg-[var(--bg)] px-3.5 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
             >
               <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>Kembali ke Kelola</span>
-            </Link>
+            </a>
           ) : null}
         </div>
       </aside>

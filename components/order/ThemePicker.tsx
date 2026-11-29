@@ -78,9 +78,6 @@ export function ThemePicker({
             const isSelected = value.presetId === presetId;
             const defaultMotionLabel =
               MOTION_CONFIGS[preset.defaultMotion].label;
-            const swatchBorderColor = preset.isDark
-              ? "rgba(255, 255, 255, 0.22)"
-              : "rgba(0, 0, 0, 0.14)";
 
             return (
               <button
@@ -114,31 +111,27 @@ export function ThemePicker({
                     className="inline-flex items-center gap-1.5 pt-0.5"
                   >
                     <span
-                      className="h-5 w-5 rounded-md"
+                      className="h-5 w-5 rounded-md border border-[var(--muted)]/40"
                       style={{
                         backgroundColor: preset.tokens.bg,
-                        border: `1px solid ${swatchBorderColor}`,
                       }}
                     />
                     <span
-                      className="h-5 w-5 rounded-md"
+                      className="h-5 w-5 rounded-md border border-[var(--muted)]/40"
                       style={{
                         backgroundColor: preset.tokens.surface,
-                        border: `1px solid ${swatchBorderColor}`,
                       }}
                     />
                     <span
-                      className="h-5 w-5 rounded-md"
+                      className="h-5 w-5 rounded-md border border-[var(--muted)]/40"
                       style={{
                         backgroundColor: preset.tokens.primary,
-                        border: `1px solid ${swatchBorderColor}`,
                       }}
                     />
                     <span
-                      className="h-5 w-5 rounded-md"
+                      className="h-5 w-5 rounded-md border border-[var(--muted)]/40"
                       style={{
                         backgroundColor: preset.tokens.accent,
-                        border: `1px solid ${swatchBorderColor}`,
                       }}
                     />
                   </div>

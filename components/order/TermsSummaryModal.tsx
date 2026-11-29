@@ -211,7 +211,7 @@ export function TermsSummaryModal({
           </p>
         </div>
 
-        <footer className="border-t border-[var(--border)] px-5 py-3.5">
+        <footer className="border-t border-[var(--border)] px-5 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))]">
           <button
             type="button"
             onClick={onClose}

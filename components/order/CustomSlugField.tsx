@@ -22,10 +22,10 @@ export interface CustomSlugFieldProps {
 
 type SlugCheckState =
   | { kind: "idle" }
-  | { kind: "checking"; slug: string }
-  | { kind: "available"; slug: string }
-  | { kind: "unavailable"; slug: string }
-  | { kind: "error"; message: string };
+  | { kind: "checking"; slug: string; forValue: string }
+  | { kind: "available"; slug: string; forValue: string }
+  | { kind: "unavailable"; slug: string; forValue: string }
+  | { kind: "error"; message: string; forValue: string };
 
 /**
  * Input tautan kustom opsional dengan normalisasi, penambah akhiran acak, dan cek ketersediaan.
@@ -49,16 +49,22 @@ export function CustomSlugField({
 
   const trimmedValue = value.trim();
   const normalizedPreview = normalizeSlugInput(value);
-  const isChecking = checkState.kind === "checking";
+  const effectiveCheckState: SlugCheckState =
+    checkState.kind !== "idle" && checkState.forValue === normalizedPreview
+      ? checkState
+      : { kind: "idle" };
+  const isChecking = effectiveCheckState.kind === "checking";
 
   const localBlurValidation =
-    hasBlurred && trimmedValue.length > 0 && checkState.kind === "idle"
+    hasBlurred &&
+    trimmedValue.length > 0 &&
+    effectiveCheckState.kind === "idle"
       ? validateCustomSlug(normalizedPreview)
       : null;
 
   const hasErrorState =
-    checkState.kind === "error" ||
-    checkState.kind === "unavailable" ||
+    effectiveCheckState.kind === "error" ||
+    effectiveCheckState.kind === "unavailable" ||
     (localBlurValidation !== null && !localBlurValidation.ok);
 
   const handleInputChange = (rawNext: string) => {
@@ -105,12 +111,20 @@ export function CustomSlugField({
 
     const validation = validateCustomSlug(candidate);
     if (!validation.ok) {
-      setCheckState({ kind: "error", message: validation.error });
+      setCheckState({
+        kind: "error",
+        message: validation.error,
+        forValue: candidate,
+      });
       return;
     }
 
     const requestSeq = ++requestSeqRef.current;
-    setCheckState({ kind: "checking", slug: validation.slug });
+    setCheckState({
+      kind: "checking",
+      slug: validation.slug,
+      forValue: validation.slug,
+    });
 
     const response = await giftApi.checkSlugAvailability({
       slug: validation.slug,
@@ -126,14 +140,23 @@ export function CustomSlugField({
       setCheckState({
         kind: "error",
         message: response.error.message,
+        forValue: validation.slug,
       });
       return;
     }
 
     if (response.data.available) {
-      setCheckState({ kind: "available", slug: response.data.slug });
+      setCheckState({
+        kind: "available",
+        slug: response.data.slug,
+        forValue: validation.slug,
+      });
     } else {
-      setCheckState({ kind: "unavailable", slug: response.data.slug });
+      setCheckState({
+        kind: "unavailable",
+        slug: response.data.slug,
+        forValue: validation.slug,
+      });
     }
   };
 
@@ -228,43 +251,43 @@ export function CustomSlugField({
       </div>
 
       <div id={statusId} aria-live="polite" className="min-h-[1.25rem]">
-        {checkState.kind === "checking" ? (
+        {effectiveCheckState.kind === "checking" ? (
           <p className="text-sm text-[var(--muted)]">
-            Memeriksa ketersediaan /g/{checkState.slug}...
+            Memeriksa ketersediaan /g/{effectiveCheckState.slug}...
           </p>
         ) : null}
 
-        {checkState.kind === "available" ? (
+        {effectiveCheckState.kind === "available" ? (
           <div className="flex items-start gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-sm text-[var(--text)]">
             <Check
               className="mt-0.5 h-4 w-4 shrink-0 text-[var(--primary)]"
               aria-hidden="true"
             />
             <span>
-              Tautan <strong>/g/{checkState.slug}</strong> tersedia dan dapat Anda gunakan.
+              Tautan <strong>/g/{effectiveCheckState.slug}</strong> tersedia dan dapat Anda gunakan.
             </span>
           </div>
         ) : null}
 
-        {checkState.kind === "unavailable" ? (
+        {effectiveCheckState.kind === "unavailable" ? (
           <div className="flex items-start gap-2 rounded-xl border border-[var(--primary)] bg-[var(--bg)] px-3.5 py-2.5 text-sm text-[var(--text)]">
             <AlertCircle
               className="mt-0.5 h-4 w-4 shrink-0 text-[var(--primary)]"
               aria-hidden="true"
             />
             <span>
-              Tautan <strong>/g/{checkState.slug}</strong> sudah digunakan order lain. Ubah nama atau tekan Tambah Akhiran Acak.
+              Tautan <strong>/g/{effectiveCheckState.slug}</strong> sudah digunakan order lain. Ubah nama atau tekan Tambah Akhiran Acak.
             </span>
           </div>
         ) : null}
 
-        {checkState.kind === "error" ? (
+        {effectiveCheckState.kind === "error" ? (
           <div className="flex items-start gap-2 rounded-xl border border-[var(--primary)] bg-[var(--bg)] px-3.5 py-2.5 text-sm text-[var(--text)]">
             <AlertCircle
               className="mt-0.5 h-4 w-4 shrink-0 text-[var(--primary)]"
               aria-hidden="true"
             />
-            <span>{checkState.message}</span>
+            <span>{effectiveCheckState.message}</span>
           </div>
         ) : null}
 

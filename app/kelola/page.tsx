@@ -5,6 +5,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -274,10 +275,14 @@ function IncompleteManageLinkView({
 }: IncompleteManageLinkViewProps) {
   const codeInputId = useId();
   const tokenInputId = useId();
+  const formErrorId = useId();
   const [manualCode, setManualCode] = useState(initialOrderCode);
   const [manualToken, setManualToken] = useState(initialToken);
   const [showToken, setShowToken] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<{
+    field: "code" | "token";
+    message: string;
+  } | null>(null);
 
   const missingDetail =
     initialOrderCode && !initialToken
@@ -292,11 +297,17 @@ function IncompleteManageLinkView({
     const cleanToken = manualToken.trim();
 
     if (!cleanCode) {
-      setFormError("Masukkan Kode Order terlebih dahulu (contoh: TW-ABCD2345).");
+      setFormError({
+        field: "code",
+        message: "Masukkan Kode Order terlebih dahulu (contoh: TW-ABCD2345).",
+      });
       return;
     }
     if (!cleanToken) {
-      setFormError("Masukkan token rahasia dari Tautan Kelola Anda.");
+      setFormError({
+        field: "token",
+        message: "Masukkan token rahasia dari Tautan Kelola Anda.",
+      });
       return;
     }
 
@@ -324,7 +335,11 @@ function IncompleteManageLinkView({
           bawah ini.
         </p>
 
-        <form onSubmit={handleManualSubmit} className="mt-6 space-y-4">
+        <form
+          onSubmit={handleManualSubmit}
+          noValidate
+          className="mt-6 space-y-4"
+        >
           <div>
             <label
               htmlFor={codeInputId}
@@ -336,11 +351,20 @@ function IncompleteManageLinkView({
               id={codeInputId}
               type="text"
               value={manualCode}
-              onChange={(event) => setManualCode(event.target.value)}
+              onChange={(event) => {
+                setManualCode(event.target.value);
+                if (formError?.field === "code") {
+                  setFormError(null);
+                }
+              }}
               placeholder="TW-ABCD2345"
               autoCapitalize="characters"
               autoComplete="off"
-              className="mt-1.5 min-h-[48px] w-full rounded-xl border border-[var(--muted)]/70 bg-[var(--bg)] px-4 py-2.5 font-mono text-base text-[var(--text)] placeholder:text-[var(--muted)]/75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+              aria-invalid={formError?.field === "code"}
+              aria-describedby={
+                formError?.field === "code" ? formErrorId : undefined
+              }
+              className="mt-1.5 min-h-[48px] w-full rounded-xl border border-[var(--muted)]/70 bg-[var(--bg)] px-4 py-2.5 font-mono text-base text-[var(--text)] placeholder:text-[var(--muted)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
             />
           </div>
 
@@ -356,14 +380,24 @@ function IncompleteManageLinkView({
                 id={tokenInputId}
                 type={showToken ? "text" : "password"}
                 value={manualToken}
-                onChange={(event) => setManualToken(event.target.value)}
+                onChange={(event) => {
+                  setManualToken(event.target.value);
+                  if (formError?.field === "token") {
+                    setFormError(null);
+                  }
+                }}
                 placeholder="Tempel token dari Tautan Kelola"
                 autoComplete="off"
-                className="min-h-[48px] w-full rounded-xl border border-[var(--muted)]/70 bg-[var(--bg)] py-2.5 pr-12 pl-4 font-mono text-base text-[var(--text)] placeholder:font-sans placeholder:text-[var(--muted)]/75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                aria-invalid={formError?.field === "token"}
+                aria-describedby={
+                  formError?.field === "token" ? formErrorId : undefined
+                }
+                className="min-h-[48px] w-full rounded-xl border border-[var(--muted)]/70 bg-[var(--bg)] py-2.5 pr-12 pl-4 font-mono text-base text-[var(--text)] placeholder:font-sans placeholder:text-[var(--muted)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
               />
               <button
                 type="button"
                 onClick={() => setShowToken((prev) => !prev)}
+                aria-pressed={showToken}
                 aria-label={
                   showToken
                     ? "Sembunyikan token rahasia"
@@ -382,10 +416,11 @@ function IncompleteManageLinkView({
 
           {formError ? (
             <p
+              id={formErrorId}
               role="alert"
               className="text-sm font-medium text-[var(--primary)]"
             >
-              {formError}
+              {formError.message}
             </p>
           ) : null}
 
@@ -844,6 +879,28 @@ export default function KelolaPage() {
     window.dispatchEvent(new Event("popstate"));
   }, []);
 
+  const readyOrder =
+    pageState.status === "ready" && pageState.requestKey === currentRequestKey
+      ? pageState.order
+      : null;
+  const readyTemplate = readyOrder ? getTemplate(readyOrder.templateId) : null;
+
+  const initialContent = useMemo(
+    () =>
+      readyOrder && readyTemplate
+        ? extractInitialContent(readyOrder.content, readyTemplate)
+        : null,
+    [readyOrder, readyTemplate],
+  );
+  const initialTheme = useMemo(
+    () => (readyOrder ? extractInitialTheme(readyOrder.theme) : DEFAULT_THEME),
+    [readyOrder],
+  );
+  const initialPhotos = useMemo(
+    () => (readyOrder ? extractInitialPhotos(readyOrder) : []),
+    [readyOrder],
+  );
+
   if (!isHydrated) {
     return (
       <ThemeProvider theme={DEFAULT_THEME}>
@@ -1163,7 +1220,7 @@ export default function KelolaPage() {
               onClick={() => setActiveTabOverride("payment")}
               onKeyDown={handleTabKeyDown}
               className={[
-                "inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] sm:text-base",
+                "inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-2.5 py-2.5 text-center text-sm font-medium leading-tight transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] sm:px-3 sm:text-base",
                 activeTab === "payment"
                   ? "bg-[var(--primary)] text-[var(--on-primary)]"
                   : "text-[var(--text)] hover:bg-[var(--bg)]",
@@ -1189,7 +1246,7 @@ export default function KelolaPage() {
               }}
               onKeyDown={handleTabKeyDown}
               className={[
-                "inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-50 sm:text-base",
+                "inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-2.5 py-2.5 text-center text-sm font-medium leading-tight transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-50 sm:px-3 sm:text-base",
                 activeTab === "edit"
                   ? "bg-[var(--primary)] text-[var(--on-primary)]"
                   : "text-[var(--text)] hover:bg-[var(--bg)]",
@@ -1583,7 +1640,7 @@ export default function KelolaPage() {
         </section>
 
         {/* Tab 2: Edit Isi Gift (tetap terpasang selama canEdit === true agar isian tidak hilang saat pindah tab) */}
-        {canEdit && template ? (
+        {canEdit && template && initialContent ? (
           <section
             id="panel-edit"
             role="tabpanel"
@@ -1597,14 +1654,14 @@ export default function KelolaPage() {
               mode="buyer"
               orderCode={order.orderCode}
               manageToken={token}
-              initialContent={extractInitialContent(order.content, template)}
-              initialTheme={extractInitialTheme(order.theme)}
+              initialContent={initialContent}
+              initialTheme={initialTheme}
               initialBuyerName={order.buyerName}
               initialBuyerWhatsapp={order.buyerWhatsapp}
               initialCustomSlug={order.customSlug}
               initialHasPassword={order.hasPassword}
               initialPasswordHint={order.passwordHint}
-              initialPhotos={extractInitialPhotos(order)}
+              initialPhotos={initialPhotos}
               initialPhotoUrls={order.photoUrls}
               musicTracks={config?.musicTracks ?? []}
               priceIdr={effectivePriceIdr}

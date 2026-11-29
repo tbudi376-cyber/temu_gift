@@ -2033,6 +2033,7 @@ export function DynamicForm({
                 type="button"
                 role="switch"
                 aria-checked={quiz.enabled}
+                aria-label="Tampilkan scene kuis"
                 onClick={() => {
                   setContent((prev) => {
                     const nextEnabled = !prev.scenes.quiz.enabled;
@@ -2053,12 +2054,30 @@ export function DynamicForm({
                   });
                 }}
                 className={[
-                  "inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]",
+                  "inline-flex min-h-[44px] shrink-0 items-center gap-2.5 rounded-xl border px-3.5 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]",
                   quiz.enabled
                     ? "border-[var(--primary)] bg-[var(--primary)] text-[var(--on-primary)]"
                     : "border-[var(--muted)]/70 bg-[var(--surface)] text-[var(--text)] hover:border-[var(--primary)]",
                 ].join(" ")}
               >
+                <span
+                  aria-hidden="true"
+                  className={[
+                    "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors",
+                    quiz.enabled
+                      ? "border-[var(--on-primary)]/40 bg-[var(--on-primary)]/25"
+                      : "border-[var(--muted)]/70 bg-[var(--bg)]",
+                  ].join(" ")}
+                >
+                  <span
+                    className={[
+                      "inline-block h-3.5 w-3.5 rounded-full transition-transform motion-reduce:transition-none",
+                      quiz.enabled
+                        ? "translate-x-[18px] bg-[var(--on-primary)]"
+                        : "translate-x-0.5 bg-[var(--muted)]",
+                    ].join(" ")}
+                  />
+                </span>
                 <span>{quiz.enabled ? "Kuis Aktif" : "Aktifkan Kuis"}</span>
               </button>
             </div>
@@ -2143,16 +2162,12 @@ export function DynamicForm({
                         />
                       </div>
 
-                      <div className="space-y-2">
-                        <p className="text-xs font-medium text-[var(--muted)]">
+                      <fieldset className="space-y-2">
+                        <legend className="text-xs font-medium text-[var(--muted)]">
                           Opsi Jawaban (pilih satu sebagai jawaban benar)
-                        </p>
+                        </legend>
 
-                        <div
-                          role="radiogroup"
-                          aria-label={`Pilih jawaban benar untuk pertanyaan ${qIdx + 1}`}
-                          className="space-y-2"
-                        >
+                        <div className="space-y-2">
                           {question.options.map((option, optIdx) => {
                             const isCorrect = question.correctIndex === optIdx;
                             const optInputId = `${fieldId}-q-${qIdx}-opt-${optIdx}`;
@@ -2163,8 +2178,7 @@ export function DynamicForm({
                               >
                                 <button
                                   type="button"
-                                  role="radio"
-                                  aria-checked={isCorrect}
+                                  aria-pressed={isCorrect}
                                   aria-label={`Tandai opsi ${optIdx + 1} pada pertanyaan ${qIdx + 1} sebagai jawaban benar`}
                                   onClick={() => {
                                     setContent((prev) => ({
@@ -2333,7 +2347,7 @@ export function DynamicForm({
                             <span>Tambah Opsi Jawaban</span>
                           </button>
                         ) : null}
-                      </div>
+                      </fieldset>
                     </div>
                   );
                 })}
@@ -2397,6 +2411,7 @@ export function DynamicForm({
                 type="button"
                 role="switch"
                 aria-checked={letter.enabled}
+                aria-label="Tampilkan scene surat"
                 onClick={() => {
                   setContent((prev) => {
                     const nextEnabled = !prev.scenes.letter.enabled;
@@ -2418,12 +2433,30 @@ export function DynamicForm({
                   });
                 }}
                 className={[
-                  "inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]",
+                  "inline-flex min-h-[44px] shrink-0 items-center gap-2.5 rounded-xl border px-3.5 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]",
                   letter.enabled
                     ? "border-[var(--primary)] bg-[var(--primary)] text-[var(--on-primary)]"
                     : "border-[var(--muted)]/70 bg-[var(--surface)] text-[var(--text)] hover:border-[var(--primary)]",
                 ].join(" ")}
               >
+                <span
+                  aria-hidden="true"
+                  className={[
+                    "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors",
+                    letter.enabled
+                      ? "border-[var(--on-primary)]/40 bg-[var(--on-primary)]/25"
+                      : "border-[var(--muted)]/70 bg-[var(--bg)]",
+                  ].join(" ")}
+                >
+                  <span
+                    className={[
+                      "inline-block h-3.5 w-3.5 rounded-full transition-transform motion-reduce:transition-none",
+                      letter.enabled
+                        ? "translate-x-[18px] bg-[var(--on-primary)]"
+                        : "translate-x-0.5 bg-[var(--muted)]",
+                    ].join(" ")}
+                  />
+                </span>
                 <span>{letter.enabled ? "Surat Aktif" : "Aktifkan Surat"}</span>
               </button>
             </div>
@@ -2447,6 +2480,7 @@ export function DynamicForm({
                     ].join(" ")}
                   >
                     {totalChars}/{MAX_LETTER_TOTAL_CHARS} karakter
+                    {isOverTotal ? " (melebihi batas)" : ""}
                   </span>
                 </div>
 
@@ -3034,47 +3068,55 @@ export function DynamicForm({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              void handleManualSave();
-            }}
-            disabled={autosaveState.kind === "saving" || isSubmitting || isPhotoUploading}
-            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[var(--muted)]/70 bg-[var(--surface)] px-3.5 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Save className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>
-              {isAwaitingPayment ? "Simpan Perubahan" : "Simpan Draf"}
-            </span>
-          </button>
-
-          {previewHref ? (
-            <a
-              href={previewHref}
-              target="_blank"
-              rel="noopener noreferrer"
+        <div className="flex flex-col items-start gap-1.5 sm:items-end">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
               onClick={() => {
-                if (
-                  currentSnapshotString !== lastSyncedSnapshotRef.current &&
-                  !isPhotoUploading &&
-                  !isSubmitting
-                ) {
-                  if (debounceTimerRef.current !== null) {
-                    window.clearTimeout(debounceTimerRef.current);
-                    debounceTimerRef.current = null;
-                  }
-                  void persistSaveOrder({
-                    trigger: "autosave",
-                    includePasswordMutation: false,
-                  });
-                }
+                void handleManualSave();
               }}
-              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[var(--muted)]/70 bg-[var(--bg)] px-3.5 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+              disabled={autosaveState.kind === "saving" || isSubmitting || isPhotoUploading}
+              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[var(--muted)]/70 bg-[var(--surface)] px-3.5 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <span>Lihat Preview</span>
-              <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            </a>
+              <Save className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>
+                {isAwaitingPayment ? "Simpan Perubahan" : "Simpan Draf"}
+              </span>
+            </button>
+
+            {previewHref ? (
+              <a
+                href={previewHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => {
+                  if (
+                    currentSnapshotString !== lastSyncedSnapshotRef.current &&
+                    !isPhotoUploading &&
+                    !isSubmitting
+                  ) {
+                    if (debounceTimerRef.current !== null) {
+                      window.clearTimeout(debounceTimerRef.current);
+                      debounceTimerRef.current = null;
+                    }
+                    void persistSaveOrder({
+                      trigger: "autosave",
+                      includePasswordMutation: false,
+                    });
+                  }
+                }}
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[var(--muted)]/70 bg-[var(--bg)] px-3.5 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+              >
+                <span>Lihat Preview</span>
+                <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              </a>
+            ) : null}
+          </div>
+
+          {previewHref && autosaveState.kind === "dirty" ? (
+            <p className="text-xs text-[var(--muted)]">
+              Simpan dulu agar perubahan terakhir tampil di Preview
+            </p>
           ) : null}
         </div>
       </div>
@@ -3087,7 +3129,7 @@ export function DynamicForm({
           <button
             type="button"
             onClick={() => setRestoredLocalCache(false)}
-            className="inline-flex min-h-[44px] items-center px-2 text-xs font-medium text-[var(--primary)] underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-2 text-xs font-medium text-[var(--primary)] underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
           >
             Tutup
           </button>
@@ -3135,7 +3177,7 @@ export function DynamicForm({
 
         <nav
           aria-label="Navigasi langkah formulir"
-          className="flex flex-wrap gap-1.5"
+          className="flex flex-nowrap gap-1.5 overflow-x-auto px-0.5 py-1 sm:flex-wrap sm:overflow-visible"
         >
           {visibleSteps.map((step, idx) => {
             const isCurrent = idx === safeStepIndex;
@@ -3148,14 +3190,20 @@ export function DynamicForm({
                 onClick={() => handleGoToStep(idx)}
                 aria-current={isCurrent ? "step" : undefined}
                 className={[
-                  "inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] sm:text-sm",
+                  "inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] sm:text-sm",
                   isCurrent
                     ? "border-[var(--primary)] bg-[var(--primary)] text-[var(--on-primary)]"
                     : isCompleted
-                      ? "border-[var(--primary)]/50 bg-[var(--surface)] text-[var(--text)] hover:border-[var(--primary)]"
-                      : "border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--primary)] hover:text-[var(--text)]",
+                      ? "border-[var(--muted)]/70 bg-[var(--surface)] text-[var(--text)] hover:border-[var(--primary)]"
+                      : "border-[var(--muted)]/70 bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--primary)] hover:text-[var(--text)]",
                 ].join(" ")}
               >
+                {isCompleted ? (
+                  <Check
+                    className="h-3.5 w-3.5 shrink-0 text-[var(--primary)]"
+                    aria-hidden="true"
+                  />
+                ) : null}
                 <span>{idx + 1}.</span>
                 <span>{shortLabel}</span>
               </button>
@@ -3200,7 +3248,7 @@ export function DynamicForm({
             ref={errorAlertRef}
             role="alert"
             tabIndex={-1}
-            className="space-y-2.5 rounded-xl border border-[var(--primary)] bg-[var(--bg)] p-4 text-sm text-[var(--text)] focus:outline-none"
+            className="space-y-2.5 rounded-xl border border-[var(--primary)] bg-[var(--bg)] p-4 text-sm text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
           >
             <div className="flex items-start gap-2.5">
               <AlertCircle
@@ -3216,6 +3264,11 @@ export function DynamicForm({
                     <li key={`${issue.stepId}-${idx}`}>{issue.message}</li>
                   ))}
                 </ul>
+                {validationIssues.length > 6 ? (
+                  <p className="pt-0.5 text-xs font-medium text-[var(--muted)]">
+                    Dan {validationIssues.length - 6} isian lainnya yang perlu diperiksa.
+                  </p>
+                ) : null}
               </div>
             </div>
 

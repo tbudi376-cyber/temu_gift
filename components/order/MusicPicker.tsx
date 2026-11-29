@@ -59,6 +59,7 @@ export function MusicPicker({
   const embedStatusId = `${baseId}-embed-status`;
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const playSeqRef = useRef(0);
   const [lastLibraryTrackId, setLastLibraryTrackId] = useState(
     value.mode === "library" ? (value.trackId ?? "") : "",
   );
@@ -87,6 +88,7 @@ export function MusicPicker({
       : externalEmbedUrl;
 
   const stopPreviewAudio = () => {
+    playSeqRef.current += 1;
     const audioEl = audioRef.current;
     if (audioEl) {
       audioEl.pause();
@@ -99,6 +101,7 @@ export function MusicPicker({
   useEffect(() => {
     const audioEl = audioRef.current;
     return () => {
+      playSeqRef.current += 1;
       if (audioEl) {
         audioEl.pause();
       }
@@ -107,11 +110,18 @@ export function MusicPicker({
 
   useEffect(() => {
     if (value.mode !== "library") {
+      playSeqRef.current += 1;
       audioRef.current?.pause();
     }
   }, [value.mode]);
 
   const handleModeChange = (nextMode: MusicMode) => {
+    if (value.mode === "library" && value.trackId) {
+      setLastLibraryTrackId(value.trackId);
+    } else if (value.mode === "embed" && value.embedUrl) {
+      setLastEmbedUrl(value.embedUrl);
+    }
+
     if (nextMode !== "library") {
       stopPreviewAudio();
     }
@@ -157,12 +167,14 @@ export function MusicPicker({
     }
 
     if (previewTrackId === track.trackId && isPreviewPlaying) {
+      playSeqRef.current += 1;
       audioEl.pause();
       setIsPreviewPlaying(false);
       setPreviewError(null);
       return;
     }
 
+    const seq = ++playSeqRef.current;
     setPreviewError(null);
     if (audioEl.getAttribute("src") !== track.filePath) {
       audioEl.pause();
@@ -172,8 +184,17 @@ export function MusicPicker({
     setPreviewTrackId(track.trackId);
     try {
       await audioEl.play();
+      if (seq !== playSeqRef.current) {
+        return;
+      }
       setIsPreviewPlaying(true);
-    } catch {
+    } catch (err) {
+      if (
+        seq !== playSeqRef.current ||
+        (err as { name?: string })?.name === "AbortError"
+      ) {
+        return;
+      }
       setIsPreviewPlaying(false);
       setPreviewError(
         "Pratinjau lagu gagal diputar di peramban ini. Anda tetap bisa memilih lagu atau mencoba tautan embed.",

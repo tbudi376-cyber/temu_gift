@@ -154,10 +154,6 @@ export function PhotoUploader({
   ]);
 
   useEffect(() => {
-    localPreviewUrlsRef.current = localPreviewUrls;
-  }, [localPreviewUrls]);
-
-  useEffect(() => {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
@@ -308,6 +304,10 @@ export function PhotoUploader({
         const assetId = uploadResult.data.asset.assetId;
         const objectUrl = createObjectUrlSafely(nextItem.file);
         if (objectUrl) {
+          localPreviewUrlsRef.current = {
+            ...localPreviewUrlsRef.current,
+            [assetId]: objectUrl,
+          };
           setLocalPreviewUrls((prev) => ({ ...prev, [assetId]: objectUrl }));
         }
 
@@ -412,7 +412,7 @@ export function PhotoUploader({
     onPhotosChangeRef.current(nextPhotos, latestPhotoUrlsRef.current);
   };
 
-  const handleDeletePhoto = async (assetId: string, deletedIndex: number) => {
+  const handleDeletePhoto = async (assetId: string) => {
     if (deletingAssetIds[assetId]) {
       return;
     }
@@ -445,6 +445,11 @@ export function PhotoUploader({
 
       const prevFallback = localPreviewUrlsRef.current[assetId];
       revokeObjectUrlSafely(prevFallback);
+      if (assetId in localPreviewUrlsRef.current) {
+        const nextLocal = { ...localPreviewUrlsRef.current };
+        delete nextLocal[assetId];
+        localPreviewUrlsRef.current = nextLocal;
+      }
       setLocalPreviewUrls((prev) => {
         if (!(assetId in prev)) {
           return prev;
@@ -453,6 +458,13 @@ export function PhotoUploader({
         delete next[assetId];
         return next;
       });
+
+      const actualDeletedIndex = latestPhotosRef.current.findIndex(
+        (photo) => photo.assetId === assetId,
+      );
+      if (actualDeletedIndex === -1) {
+        return;
+      }
 
       const nextPhotos = latestPhotosRef.current.filter(
         (photo) => photo.assetId !== assetId,
@@ -466,9 +478,9 @@ export function PhotoUploader({
 
       const currentPolaroid = polaroidIndexRef.current;
       let nextPolaroid = currentPolaroid;
-      if (nextPhotos.length === 0 || deletedIndex === currentPolaroid) {
+      if (nextPhotos.length === 0 || actualDeletedIndex === currentPolaroid) {
         nextPolaroid = 0;
-      } else if (deletedIndex < currentPolaroid) {
+      } else if (actualDeletedIndex < currentPolaroid) {
         nextPolaroid = currentPolaroid - 1;
       } else if (currentPolaroid >= nextPhotos.length) {
         nextPolaroid = 0;
@@ -676,6 +688,8 @@ export function PhotoUploader({
                         alt={
                           photo.caption.trim() || `Foto kenangan ${index + 1}`
                         }
+                        loading="lazy"
+                        decoding="async"
                         onError={() => {
                           if (remoteUrl && !remoteFailed) {
                             setFailedRemoteAssets((prev) => ({
@@ -697,7 +711,7 @@ export function PhotoUploader({
                           className="h-5 w-5 text-[var(--muted)]"
                           aria-hidden="true"
                         />
-                        <span className="text-[11px] text-[var(--muted)]">
+                        <span className="text-xs text-[var(--muted)]">
                           Pratinjau tidak tersedia
                         </span>
                       </div>
@@ -758,7 +772,7 @@ export function PhotoUploader({
                       <button
                         type="button"
                         onClick={() => {
-                          void handleDeletePhoto(photo.assetId, index);
+                          void handleDeletePhoto(photo.assetId);
                         }}
                         disabled={isDeleting}
                         aria-busy={isDeleting}

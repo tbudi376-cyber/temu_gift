@@ -572,7 +572,7 @@ export default function LacakPage() {
                     aria-invalid={formError ? "true" : "false"}
                     aria-describedby={formError ? `${inputId}-error` : undefined}
                     className={[
-                      "min-h-[48px] w-full flex-1 rounded-xl border bg-[var(--bg)] px-4 py-2.5 font-mono text-base uppercase text-[var(--text)] placeholder:font-sans placeholder:normal-case placeholder:text-[var(--muted)]/75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]",
+                      "min-h-[48px] w-full flex-1 rounded-xl border bg-[var(--bg)] px-4 py-2.5 font-mono text-base uppercase text-[var(--text)] placeholder:font-sans placeholder:normal-case placeholder:text-[var(--muted)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]",
                       formError
                         ? "border-[var(--primary)]"
                         : "border-[var(--muted)]/70",

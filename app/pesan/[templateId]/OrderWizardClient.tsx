@@ -736,7 +736,7 @@ export function OrderWizardClient({ templateId }: OrderWizardClientProps) {
   return (
     <ThemeProvider theme={DEFAULT_THEME}>
       <div className="mx-auto w-full max-w-2xl px-4 py-6 pb-16 sm:px-6 sm:py-10">
-        <header className="mb-6 space-y-4">
+        <header className="mb-4 space-y-3 sm:mb-6 sm:space-y-4">
           <nav
             aria-label="Navigasi pemesanan"
             className="flex flex-wrap items-center justify-between gap-2 text-sm"
