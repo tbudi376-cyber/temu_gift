@@ -63,6 +63,12 @@ export interface PublicConfigData {
   musicTracks: PublicMusicTrack[];
 }
 
+export interface GiftMusicConfig {
+  mode: "none" | "library" | "embed";
+  trackId?: string;
+  embedUrl?: string;
+}
+
 export interface LockedGiftData {
   locked: true;
   publicId: string;

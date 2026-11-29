@@ -1,16 +1,29 @@
 import type { Metadata } from "next";
-import { Plus_Jakarta_Sans } from "next/font/google";
+import { Caveat, Playfair_Display, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 
 const plusJakartaSans = Plus_Jakarta_Sans({
+  variable: "--font-sans",
+  subsets: ["latin"],
+  display: "swap",
+});
+
+const playfairDisplay = Playfair_Display({
+  variable: "--font-serif",
+  subsets: ["latin"],
+  display: "swap",
+});
+
+const caveat = Caveat({
+  variable: "--font-script",
   subsets: ["latin"],
   display: "swap",
 });
 
 export const metadata: Metadata = {
-  title: "Temu Waktu Gift — Fase 0 Spike",
+  title: "Temu Waktu Gift",
   description:
-    "Halaman placeholder Fase 0 untuk verifikasi fondasi dan spike teknis Temu Waktu Gift.",
+    "Hadiah digital interaktif berbasis tautan untuk momen ulang tahun, anniversary, dan ucapan berkesan.",
 };
 
 export default function RootLayout({
@@ -19,10 +32,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="id" className={plusJakartaSans.className}>
-      <body className="min-h-screen bg-stone-50 text-stone-900 antialiased">
-        {children}
-      </body>
+    <html
+      lang="id"
+      className={`${plusJakartaSans.variable} ${playfairDisplay.variable} ${caveat.variable}`}
+    >
+      <body className="min-h-screen antialiased font-sans">{children}</body>
     </html>
   );
 }
