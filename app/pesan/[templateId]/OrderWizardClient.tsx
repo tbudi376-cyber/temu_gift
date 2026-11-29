@@ -312,7 +312,10 @@ async function createFreshOrderSession(
       manageToken: created.data.manageToken,
       orderStatus: "draft",
       draftExpiresAt: created.data.draftExpiresAt,
-      priceIdr: config?.priceIdr ?? created.data.priceIdr,
+      priceIdr:
+        created.data.priceIdr > 0
+          ? created.data.priceIdr
+          : (config?.priceIdr ?? 0),
       initialContent: template.createEmptyContent(),
       initialTheme: DEFAULT_THEME,
       initialBuyerName: "",
@@ -333,14 +336,11 @@ async function runBootstrapOrderWizard(
 ): Promise<BootstrapOutcome> {
   const configPromise = giftApi.getPublicConfig();
 
-  const storedDraft = options.forceNewDraft
-    ? null
-    : readStoredActiveDraft(template.id);
-
-  if (options.forceNewDraft) {
-    const existing = readStoredActiveDraft(template.id);
-    clearStoredDraft(template.id, existing?.orderCode);
-  }
+  const existingDraft = readStoredActiveDraft(template.id);
+  const storedDraft = options.forceNewDraft ? null : existingDraft;
+  const previousOrderCode = options.forceNewDraft
+    ? existingDraft?.orderCode
+    : undefined;
 
   if (storedDraft) {
     const [configRes, orderRes] = await Promise.all([
@@ -371,7 +371,8 @@ async function runBootstrapOrderWizard(
           manageToken: storedDraft.manageToken,
           orderStatus: normalizeOrderStatus(order.status),
           draftExpiresAt: order.draftExpiresAt,
-          priceIdr: config?.priceIdr ?? order.priceIdr,
+          priceIdr:
+            order.priceIdr > 0 ? order.priceIdr : (config?.priceIdr ?? 0),
           initialContent: extractInitialContent(order.content, template),
           initialTheme: extractInitialTheme(order.theme),
           initialBuyerName: order.buyerName ?? "",
@@ -430,7 +431,7 @@ async function runBootstrapOrderWizard(
     return {
       ok: false,
       message: created.error.message,
-      canAbandonStoredDraft: false,
+      canAbandonStoredDraft: Boolean(previousOrderCode),
     };
   }
 
@@ -438,6 +439,14 @@ async function runBootstrapOrderWizard(
     orderCode: created.data.orderCode,
     manageToken: created.data.manageToken,
   });
+
+  if (previousOrderCode && previousOrderCode !== created.data.orderCode) {
+    try {
+      window.localStorage.removeItem(getDraftCacheKey(previousOrderCode));
+    } catch {
+      // Abaikan error penyimpanan lokal.
+    }
+  }
 
   return {
     ok: true,
@@ -448,7 +457,10 @@ async function runBootstrapOrderWizard(
       manageToken: created.data.manageToken,
       orderStatus: "draft",
       draftExpiresAt: created.data.draftExpiresAt,
-      priceIdr: config?.priceIdr ?? created.data.priceIdr,
+      priceIdr:
+        created.data.priceIdr > 0
+          ? created.data.priceIdr
+          : (config?.priceIdr ?? 0),
       initialContent: template.createEmptyContent(),
       initialTheme: DEFAULT_THEME,
       initialBuyerName: "",
@@ -710,7 +722,9 @@ export function OrderWizardClient({ templateId }: OrderWizardClientProps) {
 
   const effectivePriceIdr =
     phase.status === "ready"
-      ? (phase.config?.priceIdr ?? phase.session.priceIdr)
+      ? phase.session.priceIdr > 0
+        ? phase.session.priceIdr
+        : (phase.config?.priceIdr ?? 0)
       : null;
   const draftDays =
     phase.status === "ready" ? (phase.config?.draftDays ?? null) : null;

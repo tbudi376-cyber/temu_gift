@@ -181,6 +181,7 @@ export default function PesanSuksesPage() {
       typeof window !== "undefined" ? window.location.origin : "";
 
     const timerId = window.setTimeout(() => {
+      consumedSuccessHandoff = null;
       if (payload) {
         setPageState({
           status: "ready",
@@ -319,7 +320,7 @@ export default function PesanSuksesPage() {
                   <p className="text-base leading-relaxed text-[var(--muted)]">
                     Isi gift Anda sudah tersimpan. Simpan Kode Order dan Tautan
                     Kelola berikut sekarang agar Anda dapat melanjutkan
-                    pembayaran dan memeriksa pratinjau kapan saja.
+                    pembayaran dan memeriksa Preview kapan saja.
                   </p>
                 </header>
 
