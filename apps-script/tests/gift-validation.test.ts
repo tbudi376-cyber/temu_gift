@@ -402,15 +402,17 @@ describe("validateBirthdayStoryContent — Penolakan", () => {
     expect(validateBirthdayStoryContent(badLibrary).ok).toBe(false);
   });
 
-  it("menolak payload yang ukuran serialisasi JSON-nya melebihi 50.000 karakter", () => {
+  it("menolak payload yang ukuran serialisasi JSON-nya melebihi 50.000 karakter secara early return", () => {
     const oversized = {
-      ...createValidPayload(),
+      recipient: null,
       extraOverflow: "x".repeat(50_001),
     };
     const res = validateBirthdayStoryContent(oversized);
     expect(res.ok).toBe(false);
     if (!res.ok) {
-      expect(res.errors.some((e) => e.includes("50.000"))).toBe(true);
+      expect(res.errors).toEqual([
+        "Ukuran serialisasi konten gift melebihi batas maksimal 50.000 karakter.",
+      ]);
     }
   });
 });

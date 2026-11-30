@@ -519,11 +519,23 @@ describe("handleCreateOrder", () => {
       { templateId: "birthday-story", website: "bot-field" },
       fixture.deps,
     );
+    const res3 = handleCreateOrder(
+      {
+        templateId: "birthday-story",
+        honeypot: "",
+        website: "https://spam.invalid",
+      },
+      fixture.deps,
+    );
 
     expect(res1.ok).toBe(false);
     expect(res2.ok).toBe(false);
+    expect(res3.ok).toBe(false);
     if (!res1.ok) {
       expect(res1.error.code).toBe("INVALID_INPUT");
+    }
+    if (!res3.ok) {
+      expect(res3.error.code).toBe("INVALID_INPUT");
     }
     expect(fixture.repo.createOrderWithGift).not.toHaveBeenCalled();
   });
@@ -1784,5 +1796,324 @@ describe("handleCheckSlugAvailability", () => {
     if (!limited.ok) {
       expect(limited.error.code).toBe("RATE_LIMITED");
     }
+  });
+});
+
+describe("Security Hardening (Phase 2 Audit Wave)", () => {
+  it("menolak token kelola > 256 karakter dengan FORBIDDEN tanpa memeriksa repository", () => {
+    const fixture = makeOrderFixture();
+    const created = createOrderForTest(fixture);
+    vi.clearAllMocks();
+    const oversizedToken = "t".repeat(257);
+
+    const res = handleGetOrder(
+      { orderCode: created.orderCode, token: oversizedToken },
+      fixture.deps,
+    );
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.error.code).toBe("FORBIDDEN");
+    }
+    expect(fixture.repo.findOrderByCode).not.toHaveBeenCalled();
+  });
+
+  it("menolak trigger formula pada buyerName dan passwordHint di handleSaveOrder dan handleSubmitOrder", () => {
+    const fixture = makeOrderFixture();
+    const created = createOrderForTest(fixture);
+
+    const badSaveName = handleSaveOrder(
+      {
+        orderCode: created.orderCode,
+        token: created.manageToken,
+        buyerName: "=SUM(A1:A2)",
+      },
+      fixture.deps,
+    );
+    expect(badSaveName.ok).toBe(false);
+    if (!badSaveName.ok) {
+      expect(badSaveName.error.code).toBe("INVALID_INPUT");
+    }
+
+    const badSaveHint = handleSaveOrder(
+      {
+        orderCode: created.orderCode,
+        token: created.manageToken,
+        password: "rahasia12",
+        passwordHint: "@cmd",
+      },
+      fixture.deps,
+    );
+    expect(badSaveHint.ok).toBe(false);
+    if (!badSaveHint.ok) {
+      expect(badSaveHint.error.code).toBe("INVALID_INPUT");
+    }
+
+    const badSubmitName = handleSubmitOrder(
+      {
+        orderCode: created.orderCode,
+        token: created.manageToken,
+        acceptedTerms: true,
+        buyerName: "+628123",
+        buyerWhatsapp: "081234567890",
+        theme: { presetId: "rose", motion: "calm" },
+        content: makeCompleteContent(),
+      },
+      fixture.deps,
+    );
+    expect(badSubmitName.ok).toBe(false);
+    if (!badSubmitName.ok) {
+      expect(badSubmitName.error.code).toBe("INVALID_INPUT");
+    }
+  });
+
+  it("handleUploadPaymentProof memvalidasi ulang gift.customSlug sebelum mengunggah bukti ke Drive", () => {
+    const fixture = makeOrderFixture();
+    const order1 = createOrderForTest(fixture);
+    const order2 = createOrderForTest(fixture);
+
+    handleSubmitOrder(
+      {
+        orderCode: order1.orderCode,
+        token: order1.manageToken,
+        acceptedTerms: true,
+        buyerName: "Raka",
+        buyerWhatsapp: "081234567890",
+        theme: { presetId: "rose", motion: "calm" },
+        content: makeCompleteContent(),
+        customSlug: "slug-rebut-2026",
+      },
+      fixture.deps,
+    );
+
+    handleSubmitOrder(
+      {
+        orderCode: order2.orderCode,
+        token: order2.manageToken,
+        acceptedTerms: true,
+        buyerName: "Dina",
+        buyerWhatsapp: "081234567891",
+        theme: { presetId: "rose", motion: "calm" },
+        content: makeCompleteContent(),
+      },
+      fixture.deps,
+    );
+
+    // Simulasikan order2 memiliki customSlug yang sekarang bentrok dengan order1 (atau invalid)
+    const gift2 = fixture.gifts.find((g) => g.orderCode === order2.orderCode)!;
+    gift2.customSlug = "slug-rebut-2026";
+
+    const conflictProof = handleUploadPaymentProof(
+      {
+        orderCode: order2.orderCode,
+        token: order2.manageToken,
+        filename: "bukti.png",
+        mime: "image/png",
+        dataBase64: VALID_PNG_BASE64,
+      },
+      fixture.deps,
+    );
+    expect(conflictProof.ok).toBe(false);
+    if (!conflictProof.ok) {
+      expect(conflictProof.error.code).toBe("INVALID_INPUT");
+    }
+    expect(fixture.drive.savePaymentProof).not.toHaveBeenCalled();
+
+    // Format customSlug tidak valid (mis. reserved) juga ditolak sebelum upload Drive
+    gift2.customSlug = "admin-order-2";
+    const invalidSlugProof = handleUploadPaymentProof(
+      {
+        orderCode: order2.orderCode,
+        token: order2.manageToken,
+        filename: "bukti.png",
+        mime: "image/png",
+        dataBase64: VALID_PNG_BASE64,
+      },
+      fixture.deps,
+    );
+    expect(invalidSlugProof.ok).toBe(false);
+    if (!invalidSlugProof.ok) {
+      expect(invalidSlugProof.error.code).toBe("INVALID_INPUT");
+    }
+    expect(fixture.drive.savePaymentProof).not.toHaveBeenCalled();
+  });
+
+  it("handleSaveOrder dan handleSubmitOrder meneruskan guard ke updateOrderAndGift serta memetakan CONFLICT_STATUS & CONFLICT_SLUG", () => {
+    const fixture = makeOrderFixture();
+    const created = createOrderForTest(fixture);
+
+    const updateSpy = vi.spyOn(fixture.repo, "updateOrderAndGift");
+
+    updateSpy.mockImplementationOnce(() => {
+      throw new Error("CONFLICT_STATUS");
+    });
+    const saveConflictStatus = handleSaveOrder(
+      {
+        orderCode: created.orderCode,
+        token: created.manageToken,
+        buyerName: "Raka",
+        customSlug: "slug-baru-raka",
+      },
+      fixture.deps,
+    );
+    expect(saveConflictStatus.ok).toBe(false);
+    if (!saveConflictStatus.ok) {
+      expect(saveConflictStatus.error.code).toBe("FORBIDDEN");
+    }
+    expect(updateSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        guard: expect.objectContaining({
+          allowedStatuses: expect.arrayContaining(["draft"]),
+          uniqueCustomSlug: "slug-baru-raka",
+        }),
+      }),
+    );
+
+    updateSpy.mockImplementationOnce(() => {
+      throw new Error("CONFLICT_SLUG");
+    });
+    const saveConflictSlug = handleSaveOrder(
+      {
+        orderCode: created.orderCode,
+        token: created.manageToken,
+        customSlug: "slug-rebutan",
+      },
+      fixture.deps,
+    );
+    expect(saveConflictSlug.ok).toBe(false);
+    if (!saveConflictSlug.ok) {
+      expect(saveConflictSlug.error.code).toBe("INVALID_INPUT");
+    }
+
+    updateSpy.mockImplementationOnce(() => {
+      throw new Error("CONFLICT_STATUS");
+    });
+    const submitConflictStatus = handleSubmitOrder(
+      {
+        orderCode: created.orderCode,
+        token: created.manageToken,
+        acceptedTerms: true,
+        buyerName: "Raka",
+        buyerWhatsapp: "081234567890",
+        theme: { presetId: "rose", motion: "calm" },
+        content: makeCompleteContent(),
+        customSlug: "slug-submit-unik",
+      },
+      fixture.deps,
+    );
+    expect(submitConflictStatus.ok).toBe(false);
+    if (!submitConflictStatus.ok) {
+      expect(submitConflictStatus.error.code).toBe("FORBIDDEN");
+    }
+
+    updateSpy.mockImplementationOnce(() => {
+      throw new Error("CONFLICT_SLUG");
+    });
+    const submitConflictSlug = handleSubmitOrder(
+      {
+        orderCode: created.orderCode,
+        token: created.manageToken,
+        acceptedTerms: true,
+        buyerName: "Raka",
+        buyerWhatsapp: "081234567890",
+        theme: { presetId: "rose", motion: "calm" },
+        content: makeCompleteContent(),
+        customSlug: "slug-submit-rebutan",
+      },
+      fixture.deps,
+    );
+    expect(submitConflictSlug.ok).toBe(false);
+    if (!submitConflictSlug.ok) {
+      expect(submitConflictSlug.error.code).toBe("INVALID_INPUT");
+    }
+  });
+
+  it("handleUploadPhoto & handleUploadPaymentProof melakukan rollback Drive dan mengembalikan error yang tepat saat terjadi CONFLICT_STATUS / QUOTA_EXCEEDED", () => {
+    const fixture = makeOrderFixture();
+    const created = createOrderForTest(fixture);
+
+    const addAssetSpy = vi.spyOn(fixture.repo, "addAssetRecord");
+
+    addAssetSpy.mockImplementationOnce(() => {
+      throw new Error("QUOTA_EXCEEDED");
+    });
+    const photoQuotaErr = handleUploadPhoto(
+      {
+        orderCode: created.orderCode,
+        token: created.manageToken,
+        filename: "foto.jpg",
+        mime: "image/jpeg",
+        dataBase64: VALID_JPEG_BASE64,
+      },
+      fixture.deps,
+    );
+    expect(photoQuotaErr.ok).toBe(false);
+    if (!photoQuotaErr.ok) {
+      expect(photoQuotaErr.error.code).toBe("INVALID_INPUT");
+    }
+    expect(fixture.drive.removeFilePermanently).toHaveBeenCalledTimes(1);
+    expect(addAssetSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ orderCode: created.orderCode }),
+      {
+        allowedOrderStatuses: ["draft", "awaiting_payment", "rejected"],
+        maxPhotos: 12,
+      },
+    );
+
+    addAssetSpy.mockImplementationOnce(() => {
+      throw new Error("CONFLICT_STATUS");
+    });
+    const photoStatusErr = handleUploadPhoto(
+      {
+        orderCode: created.orderCode,
+        token: created.manageToken,
+        filename: "foto2.jpg",
+        mime: "image/jpeg",
+        dataBase64: VALID_JPEG_BASE64,
+      },
+      fixture.deps,
+    );
+    expect(photoStatusErr.ok).toBe(false);
+    if (!photoStatusErr.ok) {
+      expect(photoStatusErr.error.code).toBe("FORBIDDEN");
+    }
+    expect(fixture.drive.removeFilePermanently).toHaveBeenCalledTimes(2);
+
+    // Siapkan order awaiting_payment lalu simulasikan CONFLICT_STATUS saat uploadPaymentProof
+    handleSubmitOrder(
+      {
+        orderCode: created.orderCode,
+        token: created.manageToken,
+        acceptedTerms: true,
+        buyerName: "Raka",
+        buyerWhatsapp: "081234567890",
+        theme: { presetId: "rose", motion: "calm" },
+        content: makeCompleteContent(),
+      },
+      fixture.deps,
+    );
+
+    const proofSpy = vi.spyOn(
+      fixture.repo,
+      "recordPaymentProofAndSubmitReview",
+    );
+    proofSpy.mockImplementationOnce(() => {
+      throw new Error("CONFLICT_STATUS");
+    });
+
+    const proofConflict = handleUploadPaymentProof(
+      {
+        orderCode: created.orderCode,
+        token: created.manageToken,
+        filename: "bukti.png",
+        mime: "image/png",
+        dataBase64: VALID_PNG_BASE64,
+      },
+      fixture.deps,
+    );
+    expect(proofConflict.ok).toBe(false);
+    if (!proofConflict.ok) {
+      expect(proofConflict.error.code).toBe("FORBIDDEN");
+    }
+    expect(fixture.drive.removeFilePermanently).toHaveBeenCalledTimes(3);
   });
 });

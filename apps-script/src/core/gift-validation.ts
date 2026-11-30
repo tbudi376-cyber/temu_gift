@@ -538,13 +538,14 @@ export function validateBirthdayStoryContent(
 
   const errors: string[] = [];
 
-  let rawJsonTooLarge = false;
   try {
     if (JSON.stringify(raw).length > MAX_CONTENT_JSON_CHARS) {
-      rawJsonTooLarge = true;
-      errors.push(
-        "Ukuran serialisasi konten gift melebihi batas maksimal 50.000 karakter.",
-      );
+      return {
+        ok: false,
+        errors: [
+          "Ukuran serialisasi konten gift melebihi batas maksimal 50.000 karakter.",
+        ],
+      };
     }
   } catch {
     return {
@@ -628,7 +629,7 @@ export function validateBirthdayStoryContent(
     scenes,
   };
 
-  if (!rawJsonTooLarge && JSON.stringify(normalized).length > MAX_CONTENT_JSON_CHARS) {
+  if (JSON.stringify(normalized).length > MAX_CONTENT_JSON_CHARS) {
     errors.push(
       "Ukuran serialisasi konten gift melebihi batas maksimal 50.000 karakter.",
     );

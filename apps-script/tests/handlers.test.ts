@@ -430,6 +430,51 @@ describe("handleGetGift", () => {
     expect(repo.findPhotoAssetsByOrderCode).toHaveBeenCalledTimes(0);
   });
 
+  it("KEAMANAN: menolak unlockToken dengan panjang > 512 karakter tanpa membocorkan konten", () => {
+    const salt = "salt-demo-9999";
+    const passwordHash = hashGiftPassword(TEST_SECRET, salt, "bintang25");
+    const gift: GiftRecord = {
+      publicId: "pub_sari_kunci",
+      orderCode: "TW-LOCK1234",
+      customSlug: "demo-sari-kunci",
+      contentJson: makeSampleContentJson(),
+      themeJson: JSON.stringify({ presetId: "rose", motion: "calm" }),
+      passwordHash,
+      passwordSalt: salt,
+      passwordHint: "Petunjuk",
+      activatedAt: new Date(BASE_NOW_MS - 1000).toISOString(),
+      expiresAt: futureIso,
+      isSuspended: false,
+      viewCount: 0,
+      firstViewedAt: "",
+      lastViewedAt: "",
+    };
+    const order: OrderRecord = {
+      orderCode: "TW-LOCK1234",
+      templateId: "birthday-story",
+      status: "active",
+      publicId: "pub_sari_kunci",
+    };
+
+    const { deps } = makeFixture({ gifts: [gift], orders: [order] });
+    const validToken = createUnlockToken(
+      TEST_SECRET,
+      "pub_sari_kunci",
+      BASE_NOW_MS,
+    ).token;
+    const oversizedToken = `${validToken}.${"x".repeat(520)}`;
+
+    const res = handleGetGift(
+      { slug: "demo-sari-kunci", unlockToken: oversizedToken },
+      deps,
+    );
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.data.locked).toBe(true);
+      expect(JSON.stringify(res)).not.toContain("Sari Rahmawati");
+    }
+  });
+
   it("menangani status EXPIRED, SUSPENDED, dan NOT_FOUND sesuai aturan mesin status", () => {
     const futureIsoLocal = new Date(BASE_NOW_MS + 10_000_000).toISOString();
     const pastIso = new Date(BASE_NOW_MS - 10_000).toISOString();

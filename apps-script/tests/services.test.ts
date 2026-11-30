@@ -965,6 +965,10 @@ describe("Integrasi Layanan Apps Script (Fase 1 & Fase 2)", () => {
       ).UrlFetchApp.fetch;
       expect(fetchMock).not.toHaveBeenCalled();
 
+      // Token > 2048 karakter -> fail-closed tanpa fetch
+      expect(verifyTurnstileToken("a".repeat(2049))).toBe(false);
+      expect(fetchMock).not.toHaveBeenCalled();
+
       // Respons success: false -> fail-closed
       expect(verifyTurnstileToken("tok-invalid")).toBe(false);
       expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -1357,6 +1361,7 @@ describe("Integrasi Layanan Apps Script (Fase 1 & Fase 2)", () => {
       repo.updateOrderAndGift({
         orderCode: "TW-ABCD2345",
         orderPatch: {
+          status: "awaiting_payment",
           buyerName: "Dina",
           buyerWhatsapp: "6281234567890",
           updatedAt: "2026-11-29T02:00:00.000Z",
@@ -1497,6 +1502,252 @@ describe("Integrasi Layanan Apps Script (Fase 1 & Fase 2)", () => {
           updatedAt: "",
         }),
       ).toThrow(/SERVER_BUSY/);
+    });
+
+    it("melakukan escape sel formula injection saat menulis ke Orders, Gifts, dan Assets", async () => {
+      const sheets = createEmptyDbSheets();
+      setupGasGlobals({ sheets, lockAcquired: true });
+      const { createSheetsRepository } = await import("../src/sheets");
+      const repo = createSheetsRepository();
+
+      repo.createOrderWithGift({
+        order: {
+          orderCode: "TW-ESC00001",
+          templateId: "birthday-story",
+          status: "draft",
+          manageTokenHash: "hash-1",
+          buyerName: "=SUM(A1:A2)",
+          buyerWhatsapp: "6281234567890",
+          priceIdr: 35000,
+          paymentProofFileId: "",
+          paidAt: "",
+          reviewedAt: "",
+          rejectReason: "+IMPORTXML()",
+          acceptedTermsAt: "",
+          draftExpiresAt: "2026-12-06T00:00:00.000Z",
+          createdAt: "2026-11-29T00:00:00.000Z",
+          updatedAt: "2026-11-29T00:00:00.000Z",
+          publicId: "",
+          driveFolderId: "",
+          adminPreviewLink: "",
+        },
+        gift: {
+          publicId: "",
+          orderCode: "TW-ESC00001",
+          customSlug: "-bad-slug",
+          contentJson: "@bad-content",
+          themeJson: "\tbad-theme",
+          passwordHash: "",
+          passwordSalt: "",
+          passwordHint: "  =1+1",
+          activatedAt: "",
+          expiresAt: "",
+          isSuspended: false,
+          viewCount: 0,
+          firstViewedAt: "",
+          lastViewedAt: "",
+        },
+      });
+
+      expect(sheets.Orders.rows[1][4]).toBe("'=SUM(A1:A2)");
+      expect(sheets.Orders.rows[1][10]).toBe("'+IMPORTXML()");
+      expect(sheets.Gifts.rows[1][2]).toBe("'-bad-slug");
+      expect(sheets.Gifts.rows[1][3]).toBe("'@bad-content");
+      expect(sheets.Gifts.rows[1][4]).toBe("'\tbad-theme");
+      expect(sheets.Gifts.rows[1][7]).toBe("'  =1+1");
+
+      repo.addAssetRecord({
+        assetId: "ast_esc1",
+        orderCode: "TW-ESC00001",
+        kind: "photo",
+        driveFileId: "drv_1",
+        mime: "=cmd",
+        sizeBytes: 100,
+        createdAt: "2026-11-29T00:00:00.000Z",
+      });
+      expect(sheets.Assets.rows[1][4]).toBe("'=cmd");
+    });
+
+    it("menegakkan guard CONFLICT_STATUS, CONFLICT_SLUG, dan QUOTA_EXCEEDED secara atomik di dalam LockService", async () => {
+      const sheets = createEmptyDbSheets();
+      setupGasGlobals({ sheets, lockAcquired: true });
+      const { createSheetsRepository } = await import("../src/sheets");
+      const repo = createSheetsRepository();
+
+      const baseOrder = (orderCode: string, status: string, publicId = "") => ({
+        orderCode,
+        templateId: "birthday-story",
+        status,
+        manageTokenHash: "hash",
+        buyerName: "Raka",
+        buyerWhatsapp: "6281234567890",
+        priceIdr: 35000,
+        paymentProofFileId: "",
+        paidAt: "",
+        reviewedAt: "",
+        rejectReason: "",
+        acceptedTermsAt: "",
+        draftExpiresAt: "2026-12-06T00:00:00.000Z",
+        createdAt: "2026-11-29T00:00:00.000Z",
+        updatedAt: "2026-11-29T00:00:00.000Z",
+        publicId,
+        driveFolderId: "",
+        adminPreviewLink: "",
+      });
+      const baseGift = (orderCode: string, customSlug: string, publicId = "") => ({
+        publicId,
+        orderCode,
+        customSlug,
+        contentJson: "{}",
+        themeJson: "{}",
+        passwordHash: "",
+        passwordSalt: "",
+        passwordHint: "",
+        activatedAt: "",
+        expiresAt: "",
+        isSuspended: false,
+        viewCount: 0,
+        firstViewedAt: "",
+        lastViewedAt: "",
+      });
+
+      repo.createOrderWithGift({
+        order: baseOrder("TW-LOCK0001", "in_review"),
+        gift: baseGift("TW-LOCK0001", "slug-milik-1"),
+      });
+      repo.createOrderWithGift({
+        order: baseOrder("TW-LOCK0002", "draft", "pub-id-dua"),
+        gift: baseGift("TW-LOCK0002", "slug-milik-2", "pub-id-dua"),
+      });
+      repo.createOrderWithGift({
+        order: baseOrder("TW-LOCK0003", "deleted"),
+        gift: baseGift("TW-LOCK0003", "slug-deleted-3"),
+      });
+
+      const orderSetsBefore = sheets.Orders.setValuesCalls.length;
+      const giftSetsBefore = sheets.Gifts.setValuesCalls.length;
+      const assetSetsBefore = sheets.Assets.setValuesCalls.length;
+
+      // 1. updateOrderAndGift: CONFLICT_STATUS tanpa menulis Orders/Gifts
+      expect(() =>
+        repo.updateOrderAndGift({
+          orderCode: "TW-LOCK0001",
+          orderPatch: { buyerName: "Berubah" },
+          giftPatch: { customSlug: "slug-baru" },
+          guard: { allowedStatuses: ["draft", "awaiting_payment", "rejected"] },
+        }),
+      ).toThrow("CONFLICT_STATUS");
+      expect(sheets.Orders.setValuesCalls).toHaveLength(orderSetsBefore);
+      expect(sheets.Gifts.setValuesCalls).toHaveLength(giftSetsBefore);
+
+      // 2. updateOrderAndGift: CONFLICT_SLUG untuk custom_slug & public_id milik order non-deleted lain (case-insensitive)
+      expect(() =>
+        repo.updateOrderAndGift({
+          orderCode: "TW-LOCK0002",
+          giftPatch: { customSlug: "SLUG-MILIK-1" },
+          guard: {
+            allowedStatuses: ["draft"],
+            uniqueCustomSlug: "SLUG-MILIK-1",
+          },
+        }),
+      ).toThrow("CONFLICT_SLUG");
+      expect(() =>
+        repo.updateOrderAndGift({
+          orderCode: "TW-LOCK0001",
+          giftPatch: { customSlug: "PUB-ID-DUA" },
+          guard: {
+            allowedStatuses: ["in_review"],
+            uniqueCustomSlug: "PUB-ID-DUA",
+          },
+        }),
+      ).toThrow("CONFLICT_SLUG");
+      expect(sheets.Orders.setValuesCalls).toHaveLength(orderSetsBefore);
+      expect(sheets.Gifts.setValuesCalls).toHaveLength(giftSetsBefore);
+
+      // Slug milik sendiri & slug milik order deleted diizinkan
+      repo.updateOrderAndGift({
+        orderCode: "TW-LOCK0002",
+        giftPatch: { customSlug: "slug-deleted-3" },
+        guard: {
+          allowedStatuses: ["draft"],
+          uniqueCustomSlug: "slug-deleted-3",
+        },
+      });
+      expect(repo.findGiftByOrderCode("TW-LOCK0002")?.customSlug).toBe("slug-deleted-3");
+
+      // 3. recordPaymentProofAndSubmitReview: CONFLICT_STATUS bila bukan awaiting_payment
+      expect(() =>
+        repo.recordPaymentProofAndSubmitReview({
+          orderCode: "TW-LOCK0002",
+          asset: {
+            assetId: "ast_proof_fail",
+            orderCode: "TW-LOCK0002",
+            kind: "payment_proof",
+            driveFileId: "drv_pf",
+            mime: "image/png",
+            sizeBytes: 100,
+            createdAt: "2026-11-29T01:00:00.000Z",
+          },
+          paymentProofFileId: "drv_pf",
+          paidAt: "2026-11-29T01:00:00.000Z",
+          updatedAt: "2026-11-29T01:00:00.000Z",
+        }),
+      ).toThrow("CONFLICT_STATUS");
+      expect(repo.findAssetById("ast_proof_fail")).toBeNull();
+      expect(sheets.Assets.setValuesCalls).toHaveLength(assetSetsBefore);
+
+      // 4. addAssetRecord: CONFLICT_STATUS dan QUOTA_EXCEEDED
+      expect(() =>
+        repo.addAssetRecord(
+          {
+            assetId: "ast_status_fail",
+            orderCode: "TW-LOCK0001",
+            kind: "photo",
+            driveFileId: "drv_s",
+            mime: "image/jpeg",
+            sizeBytes: 100,
+            createdAt: "2026-11-29T01:00:00.000Z",
+          },
+          {
+            allowedOrderStatuses: ["draft", "awaiting_payment", "rejected"],
+            maxPhotos: 2,
+          },
+        ),
+      ).toThrow("CONFLICT_STATUS");
+
+      repo.addAssetRecord(
+        {
+          assetId: "ast_q1",
+          orderCode: "TW-LOCK0002",
+          kind: "photo",
+          driveFileId: "drv_q1",
+          mime: "image/jpeg",
+          sizeBytes: 100,
+          createdAt: "2026-11-29T01:00:00.000Z",
+        },
+        {
+          allowedOrderStatuses: ["draft", "awaiting_payment", "rejected"],
+          maxPhotos: 1,
+        },
+      );
+      expect(() =>
+        repo.addAssetRecord(
+          {
+            assetId: "ast_q2",
+            orderCode: "TW-LOCK0002",
+            kind: "photo",
+            driveFileId: "drv_q2",
+            mime: "image/jpeg",
+            sizeBytes: 100,
+            createdAt: "2026-11-29T01:00:00.000Z",
+          },
+          {
+            allowedOrderStatuses: ["draft", "awaiting_payment", "rejected"],
+            maxPhotos: 1,
+          },
+        ),
+      ).toThrow("QUOTA_EXCEEDED");
+      expect(repo.findAssetById("ast_q2")).toBeNull();
     });
   });
 

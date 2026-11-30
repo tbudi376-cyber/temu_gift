@@ -421,8 +421,9 @@ export function handleGetGift(
       );
     }
 
-    const unlockToken =
+    const rawUnlockToken =
       typeof body.unlockToken === "string" ? body.unlockToken.trim() : "";
+    const unlockToken = rawUnlockToken.length > 512 ? "" : rawUnlockToken;
     const verification =
       unlockToken.length > 0
         ? verifyUnlockToken(secret, unlockToken, gift.publicId, nowMs)

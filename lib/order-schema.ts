@@ -9,6 +9,22 @@ export const MAX_ORDER_PASSWORD_LENGTH = 60;
 export const MAX_PASSWORD_HINT_LENGTH = 80;
 
 const WHATSAPP_NORMALIZED_REGEX = /^62[1-9]\d{7,12}$/;
+const FORMULA_TRIGGER_CHARS = new Set(["=", "+", "-", "@"]);
+const FORMULA_LEADING_CONTROL_CHARS = new Set(["\t", "\r", "\n"]);
+
+/**
+ * Mendeteksi awalan yang dapat memicu eksekusi formula pada Google Sheets.
+ */
+export function hasFormulaTriggerPrefix(value: string): boolean {
+  if (value.length === 0) {
+    return false;
+  }
+  if (FORMULA_LEADING_CONTROL_CHARS.has(value[0])) {
+    return true;
+  }
+  const trimmedStart = value.trimStart();
+  return trimmedStart.length > 0 && FORMULA_TRIGGER_CHARS.has(trimmedStart[0]);
+}
 
 /**
  * Menormalkan nomor WhatsApp Indonesia (0..., +62..., 62...) ke format 62... (10-15 digit).
@@ -48,10 +64,31 @@ export function normalizeWhatsappNumber(raw: string): string {
 
 export const buyerNameSchema = z
   .string({ message: "Nama pembeli harus berupa teks." })
-  .trim()
-  .min(1, { message: "Nama pembeli tidak boleh kosong." })
-  .max(MAX_BUYER_NAME_LENGTH, {
-    message: `Nama pembeli maksimal ${MAX_BUYER_NAME_LENGTH} karakter.`,
+  .transform((val, ctx) => {
+    if (hasFormulaTriggerPrefix(val)) {
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "Nama pembeli tidak boleh diawali karakter khusus (=, +, -, @).",
+      });
+      return z.NEVER;
+    }
+    const trimmed = val.trim();
+    if (trimmed.length === 0) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Nama pembeli tidak boleh kosong.",
+      });
+      return z.NEVER;
+    }
+    if (trimmed.length > MAX_BUYER_NAME_LENGTH) {
+      ctx.addIssue({
+        code: "custom",
+        message: `Nama pembeli maksimal ${MAX_BUYER_NAME_LENGTH} karakter.`,
+      });
+      return z.NEVER;
+    }
+    return trimmed;
   });
 
 export const buyerWhatsappSchema = z
@@ -112,11 +149,26 @@ export const orderPasswordValueSchema = z
 
 export const orderPasswordHintSchema = z
   .string({ message: "Petunjuk kata sandi harus berupa teks." })
-  .trim()
-  .max(MAX_PASSWORD_HINT_LENGTH, {
-    message: `Petunjuk kata sandi maksimal ${MAX_PASSWORD_HINT_LENGTH} karakter.`,
-  })
-  .default("");
+  .default("")
+  .transform((val, ctx) => {
+    if (hasFormulaTriggerPrefix(val)) {
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "Petunjuk kata sandi tidak boleh diawali karakter khusus (=, +, -, @).",
+      });
+      return z.NEVER;
+    }
+    const trimmed = val.trim();
+    if (trimmed.length > MAX_PASSWORD_HINT_LENGTH) {
+      ctx.addIssue({
+        code: "custom",
+        message: `Petunjuk kata sandi maksimal ${MAX_PASSWORD_HINT_LENGTH} karakter.`,
+      });
+      return z.NEVER;
+    }
+    return trimmed;
+  });
 
 export const orderPasswordSchema = z.object({
   password: orderPasswordValueSchema,

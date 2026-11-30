@@ -22,7 +22,7 @@ export function verifyTurnstileToken(token: string): boolean {
   }
 
   const cleanToken = typeof token === "string" ? token.trim() : "";
-  if (cleanToken.length === 0) {
+  if (cleanToken.length === 0 || cleanToken.length > 2048) {
     return false;
   }
 

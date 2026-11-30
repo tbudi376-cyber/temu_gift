@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { MAX_CONTENT_JSON_CHARS } from "../src/core/gift-validation";
 import {
   createDefaultBirthdayStoryDraftContent,
+  hasFormulaTriggerPrefix,
   isOrderableTemplateId,
   normalizeWhatsappNumber,
   ORDERABLE_TEMPLATE_IDS,
@@ -89,6 +90,35 @@ describe("validateBuyerName", () => {
     });
     expect(validateBuyerName("a".repeat(61), false).ok).toBe(false);
   });
+
+  it("menolak nama pembeli yang diawali trigger formula Google Sheets", () => {
+    const triggers = [
+      "=SUM(A1:A2)",
+      "+62812345",
+      "-1+1",
+      "@SUM(1,2)",
+      "  =1+1",
+      "\tBimo",
+      "\rBimo",
+      "\nBimo",
+    ];
+    for (const val of triggers) {
+      expect(hasFormulaTriggerPrefix(val)).toBe(true);
+      expect(validateBuyerName(val, true)).toEqual({
+        ok: false,
+        error: "Nama pembeli tidak boleh diawali karakter khusus (=, +, -, @).",
+      });
+      expect(validateBuyerName(val, false)).toEqual({
+        ok: false,
+        error: "Nama pembeli tidak boleh diawali karakter khusus (=, +, -, @).",
+      });
+    }
+
+    const safeValues = ["Bimo + Sari", "a=b", "user@example.com", "dina-ultah", "", "   "];
+    for (const val of safeValues) {
+      expect(hasFormulaTriggerPrefix(val)).toBe(false);
+    }
+  });
 });
 
 describe("validateBuyerWhatsapp", () => {
@@ -137,6 +167,26 @@ describe("validateOrderPasswordInput", () => {
     expect(validateOrderPasswordInput(1234, "").ok).toBe(false);
     expect(validateOrderPasswordInput("1234", "h".repeat(81)).ok).toBe(false);
     expect(validateOrderPasswordInput("1234", 999).ok).toBe(false);
+  });
+
+  it("menolak petunjuk kata sandi yang diawali trigger formula Google Sheets", () => {
+    const triggers = [
+      "=1+1",
+      "+hint",
+      "-hint",
+      "@hint",
+      "  =cmd",
+      "\thint",
+      "\rhint",
+      "\nhint",
+    ];
+    for (const hint of triggers) {
+      expect(validateOrderPasswordInput("1234", hint)).toEqual({
+        ok: false,
+        error:
+          "Petunjuk kata sandi tidak boleh diawali karakter khusus (=, +, -, @).",
+      });
+    }
   });
 });
 
@@ -306,13 +356,17 @@ describe("createDefaultBirthdayStoryDraftContent & validateBirthdayStoryDraftCon
     expect(foreignRes.ok).toBe(false);
   });
 
-  it("menolak konten draf yang serialisasi JSON-nya melebihi 50.000 karakter", () => {
-    const base = createDefaultBirthdayStoryDraftContent();
+  it("menolak konten draf yang serialisasi JSON-nya melebihi 50.000 karakter secara early return", () => {
     const oversized = {
-      ...base,
+      meta: { templateId: "invalid-template" },
       extraPadding: "a".repeat(MAX_CONTENT_JSON_CHARS),
     };
     const res = validateBirthdayStoryDraftContent(oversized);
     expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.errors).toEqual([
+        "Ukuran serialisasi konten gift melebihi batas maksimal 50.000 karakter.",
+      ]);
+    }
   });
 });

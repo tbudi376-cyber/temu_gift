@@ -756,6 +756,13 @@ export default function KelolaPage() {
       }
 
       refreshEpochRef.current += 1;
+      if (typeof window !== "undefined") {
+        try {
+          window.localStorage.removeItem(`twg_draft_cache_${orderCode}`);
+        } catch {
+          // Abaikan kegagalan akses localStorage.
+        }
+      }
       setLastProofFile(null);
       setProofUploadState({ kind: "idle" });
       setPageState((prev) => {

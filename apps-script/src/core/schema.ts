@@ -205,3 +205,26 @@ export function inspectHeaderRow(
 export function shouldSeedDefaultRows(lastRow: number): boolean {
   return lastRow <= 1;
 }
+
+const SHEET_FORMULA_TRIGGER_CHARS = new Set(["=", "+", "-", "@"]);
+const SHEET_LEADING_CONTROL_CHARS = new Set(["\t", "\r", "\n"]);
+
+/**
+ * Mengamankan teks sebelum ditulis ke sel Google Sheets agar tidak dievaluasi sebagai formula.
+ */
+export function sanitizeCellForSheet(value: string): string {
+  if (value.length === 0) {
+    return value;
+  }
+  if (SHEET_LEADING_CONTROL_CHARS.has(value[0])) {
+    return `'${value}`;
+  }
+  const trimmedStart = value.trimStart();
+  if (
+    trimmedStart.length > 0 &&
+    SHEET_FORMULA_TRIGGER_CHARS.has(trimmedStart[0])
+  ) {
+    return `'${value}`;
+  }
+  return value;
+}

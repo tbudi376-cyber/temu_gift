@@ -28,6 +28,22 @@ const MAX_LETTER_PARAGRAPH_CHARS = 400;
 const MAX_LETTER_TOTAL_CHARS = 1500;
 
 const WHATSAPP_NORMALIZED_REGEX = /^62[1-9]\d{7,12}$/;
+const FORMULA_TRIGGER_CHARS = new Set(["=", "+", "-", "@"]);
+const FORMULA_LEADING_CONTROL_CHARS = new Set(["\t", "\r", "\n"]);
+
+/**
+ * Mendeteksi awalan yang dapat memicu eksekusi formula pada Google Sheets.
+ */
+export function hasFormulaTriggerPrefix(value: string): boolean {
+  if (value.length === 0) {
+    return false;
+  }
+  if (FORMULA_LEADING_CONTROL_CHARS.has(value[0])) {
+    return true;
+  }
+  const trimmedStart = value.trimStart();
+  return trimmedStart.length > 0 && FORMULA_TRIGGER_CHARS.has(trimmedStart[0]);
+}
 
 export type FieldValidationResult<T = string> =
   | { ok: true; value: T }
@@ -138,6 +154,12 @@ export function validateBuyerName(
   if (typeof raw !== "string") {
     return { ok: false, error: "Nama pembeli harus berupa teks." };
   }
+  if (hasFormulaTriggerPrefix(raw)) {
+    return {
+      ok: false,
+      error: "Nama pembeli tidak boleh diawali karakter khusus (=, +, -, @).",
+    };
+  }
   const trimmed = raw.trim();
   if (trimmed.length === 0) {
     return required
@@ -224,6 +246,13 @@ export function validateOrderPasswordInput(
   if (rawHint !== undefined && rawHint !== null) {
     if (typeof rawHint !== "string") {
       return { ok: false, error: "Petunjuk kata sandi harus berupa teks." };
+    }
+    if (hasFormulaTriggerPrefix(rawHint)) {
+      return {
+        ok: false,
+        error:
+          "Petunjuk kata sandi tidak boleh diawali karakter khusus (=, +, -, @).",
+      };
     }
     hint = rawHint.trim();
     if (hint.length > MAX_PASSWORD_HINT_LENGTH) {
@@ -670,13 +699,14 @@ export function validateBirthdayStoryDraftContent(
   }
 
   const errors: string[] = [];
-  let rawJsonTooLarge = false;
   try {
     if (JSON.stringify(raw).length > MAX_CONTENT_JSON_CHARS) {
-      rawJsonTooLarge = true;
-      errors.push(
-        "Ukuran serialisasi konten gift melebihi batas maksimal 50.000 karakter.",
-      );
+      return {
+        ok: false,
+        errors: [
+          "Ukuran serialisasi konten gift melebihi batas maksimal 50.000 karakter.",
+        ],
+      };
     }
   } catch {
     return {
@@ -771,7 +801,7 @@ export function validateBirthdayStoryDraftContent(
     scenes,
   };
 
-  if (!rawJsonTooLarge && JSON.stringify(normalized).length > MAX_CONTENT_JSON_CHARS) {
+  if (JSON.stringify(normalized).length > MAX_CONTENT_JSON_CHARS) {
     errors.push(
       "Ukuran serialisasi konten gift melebihi batas maksimal 50.000 karakter.",
     );

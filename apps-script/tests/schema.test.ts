@@ -4,6 +4,7 @@ import {
   DEFAULT_TEMPLATES_ROWS,
   SHEET_SCHEMAS,
   inspectHeaderRow,
+  sanitizeCellForSheet,
   shouldSeedDefaultRows,
 } from "../src/core/schema";
 
@@ -174,5 +175,26 @@ describe("shouldSeedDefaultRows", () => {
     expect(shouldSeedDefaultRows(1)).toBe(true);
     expect(shouldSeedDefaultRows(2)).toBe(false);
     expect(shouldSeedDefaultRows(10)).toBe(false);
+  });
+});
+
+describe("sanitizeCellForSheet", () => {
+  it("memberikan awalan petik tunggal pada karakter trigger formula atau kontrol awal baris", () => {
+    expect(sanitizeCellForSheet("=SUM(A1)")).toBe("'=SUM(A1)");
+    expect(sanitizeCellForSheet("+123")).toBe("'+123");
+    expect(sanitizeCellForSheet("-abc")).toBe("'-abc");
+    expect(sanitizeCellForSheet("@admin")).toBe("'@admin");
+    expect(sanitizeCellForSheet("  =1+1")).toBe("'  =1+1");
+    expect(sanitizeCellForSheet("\tfoo")).toBe("'\tfoo");
+    expect(sanitizeCellForSheet("\rfoo")).toBe("'\rfoo");
+    expect(sanitizeCellForSheet("\nfoo")).toBe("'\nfoo");
+  });
+
+  it("membiarkan nilai aman dan nilai yang sudah ter-escape tanpa modifikasi", () => {
+    expect(sanitizeCellForSheet("")).toBe("");
+    expect(sanitizeCellForSheet("Bimo + Sari")).toBe("Bimo + Sari");
+    expect(sanitizeCellForSheet("user@example.com")).toBe("user@example.com");
+    expect(sanitizeCellForSheet("'=SUM(A1)")).toBe("'=SUM(A1)");
+    expect(sanitizeCellForSheet('{"meta":{}}')).toBe('{"meta":{}}');
   });
 });

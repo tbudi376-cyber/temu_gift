@@ -5,6 +5,7 @@ import {
   buyerContactSchema,
   customSlugSchema,
   formatRupiah,
+  hasFormulaTriggerPrefix,
   normalizeWhatsappNumber,
   orderPasswordSchema,
   orderSubmitSchema,
@@ -300,5 +301,66 @@ describe("formatRupiah & pembangun tautan WhatsApp", () => {
     const decodedText = new URL(url!).searchParams.get("text") ?? "";
     expect(decodedText).toContain("TW-ABCD2345");
     expect(decodedText).toContain("Bimo");
+  });
+});
+
+describe("Formula Injection Prevention (Zod Layer 1)", () => {
+  it("hasFormulaTriggerPrefix mendeteksi karakter awal formula dan kontrol baris", () => {
+    for (const val of ["=1+1", "+62", "-abc", "@cmd", "  =SUM(A1)", "\tA", "\rA", "\nA"]) {
+      expect(hasFormulaTriggerPrefix(val)).toBe(true);
+    }
+    for (const val of ["Bimo", "Bimo + Sari", "user@example.com", "a=b", "", "   "]) {
+      expect(hasFormulaTriggerPrefix(val)).toBe(false);
+    }
+  });
+
+  it("buyerContactSchema menolak buyerName berawalan trigger formula", () => {
+    for (const badName of ["=SUM(A1)", "+62812", "-1", "@user", "  =1", "\tBimo"]) {
+      const res = buyerContactSchema.safeParse({
+        buyerName: badName,
+        buyerWhatsapp: "081234567890",
+      });
+      expect(res.success).toBe(false);
+      if (!res.success) {
+        expect(res.error.issues[0]?.message).toBe(
+          "Nama pembeli tidak boleh diawali karakter khusus (=, +, -, @).",
+        );
+      }
+    }
+  });
+
+  it("orderPasswordSchema menolak passwordHint berawalan trigger formula", () => {
+    for (const badHint of ["=1+1", "+hint", "-hint", "@hint", "  =cmd", "\nhint"]) {
+      const res = orderPasswordSchema.safeParse({
+        password: "1234",
+        passwordHint: badHint,
+      });
+      expect(res.success).toBe(false);
+      if (!res.success) {
+        expect(res.error.issues[0]?.message).toBe(
+          "Petunjuk kata sandi tidak boleh diawali karakter khusus (=, +, -, @).",
+        );
+      }
+    }
+  });
+
+  it("orderSubmitSchema menolak buyerName atau passwordHint berawalan trigger formula", () => {
+    const base = {
+      buyerName: "Bimo Pratama",
+      buyerWhatsapp: "081234567890",
+      content: birthdayStoryDemoContent,
+      theme: { presetId: "rose" as const, motion: "calm" as const },
+      customSlug: "",
+      password: "",
+      passwordHint: "",
+      acceptedTerms: true as const,
+    };
+
+    expect(
+      orderSubmitSchema.safeParse({ ...base, buyerName: "=IMPORTXML()" }).success,
+    ).toBe(false);
+    expect(
+      orderSubmitSchema.safeParse({ ...base, passwordHint: "@admin" }).success,
+    ).toBe(false);
   });
 });

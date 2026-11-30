@@ -115,8 +115,18 @@ export interface OrderRepository extends GiftRepository {
     orderCode: string;
     orderPatch?: Partial<OrderFullRecord>;
     giftPatch?: Partial<GiftRecord>;
+    guard?: {
+      allowedStatuses?: readonly string[];
+      uniqueCustomSlug?: string;
+    };
   }): void;
-  addAssetRecord(asset: AssetFullRecord): void;
+  addAssetRecord(
+    asset: AssetFullRecord,
+    guard?: {
+      allowedOrderStatuses?: readonly string[];
+      maxPhotos?: number;
+    },
+  ): void;
   findAssetById(assetId: string): AssetFullRecord | null;
   deleteAssetRecord(assetId: string): boolean;
   setOrderDriveFolderId(
@@ -257,10 +267,15 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_ORDER_CODE_ATTEMPTS = 10;
 const DEFAULT_PRICE_IDR = 35_000;
 const DEFAULT_DRAFT_DAYS = 7;
+const MAX_MANAGE_TOKEN_LENGTH = 256;
 
 function extractTokenInput(body: Record<string, unknown>): string {
   const raw = body.token !== undefined ? body.token : body.manageToken;
-  return typeof raw === "string" ? raw.trim() : "";
+  if (typeof raw !== "string") {
+    return "";
+  }
+  const trimmed = raw.trim();
+  return trimmed.length > MAX_MANAGE_TOKEN_LENGTH ? "" : trimmed;
 }
 
 function normalizeOrderCodeInput(raw: unknown): string {
@@ -764,16 +779,17 @@ export function handleCreateOrder(
 ): ApiResponse<CreateOrderData> {
   const nowMs = deps.nowMs ? deps.nowMs() : Date.now();
 
-  const honeypotRaw = body.honeypot !== undefined ? body.honeypot : body.website;
-  if (typeof honeypotRaw === "string" && honeypotRaw.trim().length > 0) {
-    return errorResponse("INVALID_INPUT", "Permintaan tidak valid.");
-  }
-  if (
-    honeypotRaw !== undefined &&
-    honeypotRaw !== null &&
-    typeof honeypotRaw !== "string"
-  ) {
-    return errorResponse("INVALID_INPUT", "Permintaan tidak valid.");
+  for (const rawTrap of [body.honeypot, body.website]) {
+    if (typeof rawTrap === "string" && rawTrap.trim().length > 0) {
+      return errorResponse("INVALID_INPUT", "Permintaan tidak valid.");
+    }
+    if (
+      rawTrap !== undefined &&
+      rawTrap !== null &&
+      typeof rawTrap !== "string"
+    ) {
+      return errorResponse("INVALID_INPUT", "Permintaan tidak valid.");
+    }
   }
 
   const templateId =
@@ -1013,22 +1029,44 @@ export function handleSaveOrder(
   }
 
   const nowIso = new Date(nowMs).toISOString();
-  deps.repo.updateOrderAndGift({
-    orderCode: order.orderCode,
-    orderPatch: {
-      buyerName: validated.buyerName,
-      buyerWhatsapp: validated.buyerWhatsapp,
-      updatedAt: nowIso,
-    },
-    giftPatch: {
-      customSlug: validated.customSlug,
-      contentJson: JSON.stringify(validated.content),
-      themeJson: JSON.stringify(validated.theme),
-      passwordHash: validated.passwordHash,
-      passwordSalt: validated.passwordSalt,
-      passwordHint: validated.passwordHint,
-    },
-  });
+  try {
+    deps.repo.updateOrderAndGift({
+      orderCode: order.orderCode,
+      orderPatch: {
+        buyerName: validated.buyerName,
+        buyerWhatsapp: validated.buyerWhatsapp,
+        updatedAt: nowIso,
+      },
+      giftPatch: {
+        customSlug: validated.customSlug,
+        contentJson: JSON.stringify(validated.content),
+        themeJson: JSON.stringify(validated.theme),
+        passwordHash: validated.passwordHash,
+        passwordSalt: validated.passwordSalt,
+        passwordHint: validated.passwordHint,
+      },
+      guard: {
+        allowedStatuses: [order.status],
+        uniqueCustomSlug: validated.customSlug || undefined,
+      },
+    });
+  } catch (err) {
+    if (err instanceof Error) {
+      if (err.message === "CONFLICT_STATUS") {
+        return errorResponse(
+          "FORBIDDEN",
+          "Order dengan status saat ini tidak dapat diubah.",
+        );
+      }
+      if (err.message === "CONFLICT_SLUG") {
+        return errorResponse(
+          "INVALID_INPUT",
+          "Slug kustom sudah digunakan. Silakan pilih slug lain.",
+        );
+      }
+    }
+    throw err;
+  }
 
   return okResponse<SaveOrderData>({
     orderCode: order.orderCode,
@@ -1100,26 +1138,48 @@ export function handleSubmitOrder(
     nextDraftExpiresAt = new Date(nowMs + draftDays * DAY_MS).toISOString();
   }
 
-  deps.repo.updateOrderAndGift({
-    orderCode: order.orderCode,
-    orderPatch: {
-      status: "awaiting_payment",
-      buyerName: validated.buyerName,
-      buyerWhatsapp: validated.buyerWhatsapp,
-      acceptedTermsAt: nowIso,
-      draftExpiresAt: nextDraftExpiresAt,
-      rejectReason: "",
-      updatedAt: nowIso,
-    },
-    giftPatch: {
-      customSlug: validated.customSlug,
-      contentJson: JSON.stringify(validated.content),
-      themeJson: JSON.stringify(validated.theme),
-      passwordHash: validated.passwordHash,
-      passwordSalt: validated.passwordSalt,
-      passwordHint: validated.passwordHint,
-    },
-  });
+  try {
+    deps.repo.updateOrderAndGift({
+      orderCode: order.orderCode,
+      orderPatch: {
+        status: "awaiting_payment",
+        buyerName: validated.buyerName,
+        buyerWhatsapp: validated.buyerWhatsapp,
+        acceptedTermsAt: nowIso,
+        draftExpiresAt: nextDraftExpiresAt,
+        rejectReason: "",
+        updatedAt: nowIso,
+      },
+      giftPatch: {
+        customSlug: validated.customSlug,
+        contentJson: JSON.stringify(validated.content),
+        themeJson: JSON.stringify(validated.theme),
+        passwordHash: validated.passwordHash,
+        passwordSalt: validated.passwordSalt,
+        passwordHint: validated.passwordHint,
+      },
+      guard: {
+        allowedStatuses: ["draft", "rejected"],
+        uniqueCustomSlug: validated.customSlug || undefined,
+      },
+    });
+  } catch (err) {
+    if (err instanceof Error) {
+      if (err.message === "CONFLICT_STATUS") {
+        return errorResponse(
+          "FORBIDDEN",
+          "Order pada status saat ini tidak dapat dikirim ke tahap pembayaran.",
+        );
+      }
+      if (err.message === "CONFLICT_SLUG") {
+        return errorResponse(
+          "INVALID_INPUT",
+          "Slug kustom sudah digunakan. Silakan pilih slug lain.",
+        );
+      }
+    }
+    throw err;
+  }
 
   return okResponse<SubmitOrderData>({
     orderCode: order.orderCode,
@@ -1213,12 +1273,29 @@ export function handleUploadPhoto(
         nowIso,
       );
     }
-    deps.repo.addAssetRecord(assetRecord);
+    deps.repo.addAssetRecord(assetRecord, {
+      allowedOrderStatuses: ["draft", "awaiting_payment", "rejected"],
+      maxPhotos,
+    });
   } catch (err) {
     try {
       deps.drive.removeFilePermanently(driveResult.driveFileId);
     } catch {
       // Abaikan kegagalan pembersihan sekunder agar error utama tetap diteruskan.
+    }
+    if (err instanceof Error) {
+      if (err.message === "CONFLICT_STATUS") {
+        return errorResponse(
+          "FORBIDDEN",
+          "Foto hanya dapat diunggah selama order masih bisa diedit.",
+        );
+      }
+      if (err.message === "QUOTA_EXCEEDED") {
+        return errorResponse(
+          "INVALID_INPUT",
+          `Maksimal ${maxPhotos} foto untuk template ini.`,
+        );
+      }
     }
     throw err;
   }
@@ -1406,6 +1483,20 @@ export function handleUploadPaymentProof(
     return errorResponse("INVALID_INPUT", trackError);
   }
 
+  const trimmedSlug = gift.customSlug.trim().toLowerCase();
+  if (trimmedSlug.length > 0) {
+    const slugCheck = validateCustomSlug(trimmedSlug);
+    if (!slugCheck.ok) {
+      return errorResponse("INVALID_INPUT", slugCheck.error);
+    }
+    if (isSlugTakenByAnotherOrder(deps.repo, slugCheck.slug, order.orderCode)) {
+      return errorResponse(
+        "INVALID_INPUT",
+        "Slug kustom sudah digunakan. Silakan pilih slug lain.",
+      );
+    }
+  }
+
   const imageCheck = validateUploadedImage({
     filename: body.filename,
     mime: body.mime,
@@ -1448,6 +1539,12 @@ export function handleUploadPaymentProof(
       deps.drive.removeFilePermanently(driveResult.driveFileId);
     } catch {
       // Abaikan kegagalan pembersihan sekunder agar error utama tetap diteruskan.
+    }
+    if (err instanceof Error && err.message === "CONFLICT_STATUS") {
+      return errorResponse(
+        "FORBIDDEN",
+        "Bukti pembayaran hanya dapat diunggah saat order menunggu pembayaran.",
+      );
     }
     throw err;
   }
