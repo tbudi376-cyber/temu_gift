@@ -16,10 +16,9 @@ Dicatat sebelum memasuki Fase 0 agar menjadi acuan saat implementasi dan spike, 
   - Percobaan 2 (`trailingSlash: false` + `/g/* /g 200`, `/preview/* /preview 200`, `/kelola/* /kelola 200`, `/lacak/* /lacak 200`): **LULUS (`HTTP 200` tanpa redirect/loop)** untuk `/g/uji-spike-123`, `/g/uji-spike-123/`, `/preview/TW-TEST1234`, `/kelola/TW-TEST1234`, dan `/lacak/TW-TEST1234`.
 - **Keputusan final (terkunci):** Gunakan `trailingSlash: false` di `next.config.ts`, aturan rewrite tanpa `/index.html` (`/g/* /g 200`, dst.) di `public/_redirects`, dan pasang `X-Robots-Tag: noindex, nofollow` pada **kedua** bentuk jalur (`/g` dan `/g/*`, dst.) di `public/_headers`. Komponen klien wajib menormalkan slash di akhir `window.location.pathname`.
 
-### 3. Potensi Bentrok Rute `/pesan/sukses` dengan `/pesan/[templateId]` (Fase 2)
+### 3. Potensi Bentrok Rute `/pesan/sukses` dengan `/pesan/[templateId]` *(TERTUTUP — HASIL BUILD FASE 2)*
 - **Temuan:** `docs/ANTIGRAVITY_PROMPTS.md` Fase 2 (butir 3) meminta halaman `/pesan/[templateId]` dan `/pesan/sukses`, sedangkan `docs/ARCHITECTURE.md` §3 dan §8 mencatat `/pesan/[templateId]` memakai `generateStaticParams` (untuk 3 ID template: `birthday-story`, `anniversary`, `greeting-lite`).
-- **Risiko:** Di Next.js App Router, segmen statis `app/pesan/sukses/page.tsx` sejajar dengan `app/pesan/[templateId]/page.tsx` secara umum lebih diprioritaskan oleh router, namun tetap perlu dipastikan kompatibilitasnya pada `output: 'export'` dan tidak boleh ada `templateId` bernilai `sukses`.
-- **Tindak lanjut:** Pada **Fase 2**, verifikasi saat `npm run build` bahwa `out/pesan/sukses.html` dan ketiga rute `out/pesan/{birthday-story,anniversary,greeting-lite}.html` ter-export dengan benar tanpa konflik, serta pastikan validasi `templateId` menolak nilai di luar 3 template resmi.
+- **Hasil uji nyata build Fase 2 (`next build --webpack`, `output: 'export'`, `trailingSlash: false`):** **LULUS tanpa konflik.** Next.js 16 App Router memprioritaskan segmen statis `app/pesan/sukses/page.tsx` di samping `app/pesan/[templateId]/page.tsx` (`dynamicParams = false`, `generateStaticParams` untuk `birthday-story`). Build menghasilkan **kedua** berkas `out/pesan/sukses.html` dan `out/pesan/birthday-story.html` dengan `<meta name="robots" content="noindex, nofollow" />`, sementara validasi server (`isOrderableTemplateId`) maupun frontend (`getTemplate`) menolak `"sukses"` dan nilai di luar template aktif.
 
 ---
 
@@ -99,3 +98,36 @@ Lingkungan uji:
 | **`POST getGift` (`demo-sari-kunci` DENGAN token)** | **LULUS** | `1742 ms`, `ok: true`, `locked: false`, mengembalikan konten lengkap (`"Selamat Ulang Tahun ke-25!"`). |
 | **`POST view` (`demo-sari-bimo`, dedupe 30 menit)** | **LULUS** | Panggilan #1: `3304 ms`, `{"ok":true,"data":{"counted":true}}`. Panggilan #2 (`viewerKey` sama): `2137 ms`, `{"ok":true,"data":{"counted":false}}`. |
 | **Cloudflare Pages Preview (`fase-1`)** | **LULUS (HTTP 200)** | `/` & `/demo/birthday-story` `HTTP 200`; `/g/demo-sari-bimo` & `/g/demo-sari-kunci` `HTTP 200` dengan `x-robots-tag: noindex, nofollow`. `out/`: 0 URL Google Fonts CDN, 0 GSAP. |
+
+---
+
+## Fase 2 — Keputusan Teknis & Hasil Verifikasi Lokal (30 November 2026)
+
+### Keputusan Teknis Baru (Fase 2)
+
+1. **Isolasi Draf dengan `public_id` Kosong sampai Aktivasi Admin (Fase 3)**
+   - **Konteks:** Draf order perlu menyimpan isi gift, tema, kata sandi, dan `custom_slug` di tab `Gifts`, tetapi tidak boleh pernah bisa dibuka dari `/g/[slug]` sebelum admin menyetujui.
+   - **Keputusan:** `createOrder` menulis baris `Orders` (`status: "draft"`, `public_id: ""`) dan baris `Gifts` (`public_id: ""`, `order_code`). Karena `findGiftBySlugOrPublicId` mengabaikan baris ber-`public_id` kosong (dan `evaluateGiftAccess` menolak status non-aktif), draf terlindungi dua lapis dari akses `/g/[slug]`, sementara pencarian bentrokan `custom_slug` memakai `findGiftByCustomSlug` (mencocokkan `custom_slug` maupun `public_id` case-insensitive termasuk baris demo `demo-sari-bimo`/`demo-sari-kunci`, mengabaikan order `deleted`).
+2. **Validasi Ketat Berlapis pada `awaiting_payment` & `uploadPaymentProof`**
+   - **Keputusan:** Saat `order.status === "awaiting_payment"`, `saveOrder` beralih ke mode ketat penuh (`validateBirthdayStoryContent` + kontak pembeli wajib + `validateThemeConfig` + `music.trackId` aktif) sehingga draf yang sudah disubmit tidak dapat dikosongkan lagi sebelum tinjauan admin. Sebagai *defense-in-depth*, `uploadPaymentProof` memvalidasi ulang seluruh kelengkapan konten, kontak pembeli, `acceptedTermsAt`, `themeJson`, dan `customSlug` sebelum transisi `awaiting_payment -> in_review` via `canTransition`.
+3. **Pertahanan Dua Lapis Google Sheets Formula Injection & Penjagaan TOCTOU di Dalam `LockService`**
+   - **Konteks:** Audit Keamanan read-only (§D) mengidentifikasi risiko *Google Sheets Formula Injection* (via `buyerName`/`passwordHint` diawali `=`, `+`, `-`, `@`) dan *TOCTOU* antar pemeriksaan pra-kunci dengan penulisan di `sheets.ts`.
+   - **Keputusan:**
+     - Menolak prefiks pemicu formula (`=`, `+`, `-`, `@`, `\t`, `\r`, `\n`) di `apps-script/src/core/order-validation.ts` dan `lib/order-schema.ts`, ditambah sanitasi lapis kedua `sanitizeCellForSheet()` (`apps-script/src/core/schema.ts`) pada seluruh penulisan sel teks pengguna di `sheets.ts`.
+     - Menegakkan pra-kondisi atomik di dalam `withScriptLock` pada `sheets.ts` (`allowedStatuses` / `CONFLICT_STATUS`, `uniqueCustomSlug` / `CONFLICT_SLUG`, `maxPhotos` / `QUOTA_EXCEEDED`, serta verifikasi `current.status === "awaiting_payment"` pada `recordPaymentProofAndSubmitReview`), dengan rollback otomatis `Drive.Files.remove` bila gagal setelah unggah Drive.
+4. **Kompresi Klien `browser-image-compression` Tanpa Web Worker CDN (`useWebWorker: false`)**
+   - **Konteks:** Paket npm `browser-image-compression@2.0.2` menyertakan string fallback internal `libURL` menuju `cdn.jsdelivr.net` yang hanya dieksekusi bila `useWebWorker: true`.
+   - **Keputusan:** `lib/image.ts` selalu memanggil `imageCompression(..., { useWebWorker: false, maxWidthOrHeight: 1600, maxSizeMB: 0.35 | 0.6 })` sehingga kompresi berjalan 100% di main thread dengan 0 permintaan eksternal, stabil di WhatsApp in-app browser, dan patuh CSP ketat `script-src 'self'`.
+5. **Kebijakan Turnstile Opsional vs CSP Ketat & Auto-Create Draf**
+   - **Konteks:** `AGENTS.md` melarang memuat script dari CDN dan `public/_headers` mengunci `script-src 'self' 'unsafe-inline'`.
+   - **Keputusan:** Backend `turnstile.ts` memverifikasi token secara fail-closed **hanya jika** Script Property `TURNSTILE_SECRET` terpasang; selama belum dipasang pada Fase 2, `createOrder` dilindungi honeypot ganda (`honeypot` & `website`) dan rate limit global `20/jam`. **Penting untuk pemilik:** jangan mengisi `TURNSTILE_SECRET` di Apps Script sebelum widget Turnstile frontend + whitelist CSP `https://challenges.cloudflare.com` (dan penundaan `createOrder` hingga interaksi pertama pembeli) dipasang pada tahap pra-rilis / Fase 5.
+6. **Penanganan Tautan Rewrite Cloudflare Pages (`<a>` vs `<Link>`) & Fallback `qrisUrl`**
+   - **Keputusan:** Seluruh tautan menuju rute rewrite dinamis (`/kelola/*`, `/preview/*`, `/lacak/*`) menggunakan tag `<a href=...>` (termasuk `Watermark.tsx`, `/pesan/sukses`, `/kelola`, `/preview`, `/lacak`) agar tidak gagal mengambil payload RSC `.txt` yang tidak ada pada `output: 'export'`. Gambar `qrisUrl` di `/kelola` menangani `onError` untuk fallback ramah bila nilai Settings masih placeholder atau diblokir CSP `img-src`.
+7. **Penguatan Clickjacking di `public/_headers`**
+   - **Keputusan:** Menambahkan `X-Frame-Options: DENY` serta `frame-ancestors 'none'; object-src 'none'` pada CSP di `public/_headers`, serta `X-Robots-Tag: noindex, nofollow` pada `/pesan` dan `/pesan/*`.
+
+### Ringkasan Verifikasi Lokal Fase 2 (Commit `e659176`)
+
+- **Apps Script (`$HOME/.cache/temu_gift-exec/apps-script`):** `npm run test` **15 file / 230 tes LULUS**, `npm run typecheck` bersih, `npm run build` menghasilkan `dist/Code.js` + `dist/appsscript.json`.
+- **Frontend (`$HOME/.cache/temu_gift-exec`):** `npm run lint` 0 error/warning, `npx tsc --noEmit` 0 error, `npm run test` **6 file / 68 tes LULUS**, `next build --webpack` (`@next/swc-wasm-nodejs`) **10/10 rute statis LULUS** (`out/pesan/sukses.html` & `out/pesan/birthday-story.html` keduanya ada tanpa konflik; 0 Google Fonts CDN; 0 GSAP; 0 `dangerouslySetInnerHTML`).
+- **Deploy live (`clasp push`) & uji Sheet nyata:** Ditahan menunggu konfirmasi eksplisit pemilik sesuai instruksi Fase 2.
