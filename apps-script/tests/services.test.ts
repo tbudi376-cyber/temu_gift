@@ -184,6 +184,11 @@ function setupGasGlobals(opts?: {
   sessionThrows?: boolean;
   alertQueue?: Array<"OK" | "CANCEL" | "YES" | "NO" | "CLOSE">;
   promptQueue?: Array<{ button: "OK" | "CANCEL" | "CLOSE"; text: string }>;
+  initialTriggers?: Array<{
+    handlerFunction: string;
+    everyDays?: number;
+    atHour?: number;
+  }>;
 }) {
   const props = { ...(opts?.scriptProperties ?? {}) };
   const sheets = opts?.sheets ?? {};
@@ -525,6 +530,78 @@ function setupGasGlobals(opts?: {
     }),
   };
 
+  interface MockTriggerEntry {
+    id: string;
+    handlerFunction: string;
+    everyDays?: number;
+    atHour?: number;
+    obj: {
+      getUniqueId: () => string;
+      getHandlerFunction: () => string;
+    };
+  }
+  let triggerCounter = 0;
+  const triggers: MockTriggerEntry[] = (opts?.initialTriggers ?? []).map(
+    (t) => {
+      triggerCounter += 1;
+      const id = `trg-${triggerCounter}`;
+      return {
+        id,
+        handlerFunction: t.handlerFunction,
+        everyDays: t.everyDays,
+        atHour: t.atHour,
+        obj: {
+          getUniqueId: () => id,
+          getHandlerFunction: () => t.handlerFunction,
+        },
+      };
+    },
+  );
+
+  globalAny.ScriptApp = {
+    getProjectTriggers: vi.fn(() => triggers.map((t) => t.obj)),
+    deleteTrigger: vi.fn((trigger: { getUniqueId?: () => string }) => {
+      const targetId = trigger.getUniqueId?.();
+      const idx = triggers.findIndex((t) => t.id === targetId || t.obj === trigger);
+      if (idx >= 0) {
+        triggers.splice(idx, 1);
+      }
+    }),
+    newTrigger: vi.fn((functionName: string) => {
+      let daysVal: number | undefined;
+      let hourVal: number | undefined;
+      const clockBuilder = {
+        everyDays: vi.fn((n: number) => {
+          daysVal = n;
+          return clockBuilder;
+        }),
+        atHour: vi.fn((h: number) => {
+          hourVal = h;
+          return clockBuilder;
+        }),
+        create: vi.fn(() => {
+          triggerCounter += 1;
+          const id = `trg-${triggerCounter}`;
+          const entry: MockTriggerEntry = {
+            id,
+            handlerFunction: functionName,
+            everyDays: daysVal,
+            atHour: hourVal,
+            obj: {
+              getUniqueId: () => id,
+              getHandlerFunction: () => functionName,
+            },
+          };
+          triggers.push(entry);
+          return entry.obj;
+        }),
+      };
+      return {
+        timeBased: vi.fn(() => clockBuilder),
+      };
+    }),
+  };
+
   return {
     props,
     sheets,
@@ -541,6 +618,7 @@ function setupGasGlobals(opts?: {
     createdMenus,
     alertCalls,
     promptCalls,
+    triggers,
     pushAlertButton: (btn: "OK" | "CANCEL" | "YES" | "NO" | "CLOSE") => {
       alertQueue.push(btn);
     },
@@ -579,6 +657,7 @@ describe("Integrasi Layanan Apps Script (Fase 1 & Fase 2)", () => {
     delete globalAny.ContentService;
     delete globalAny.Logger;
     delete globalAny.Session;
+    delete globalAny.ScriptApp;
   });
 
   describe("auth.ts", () => {
@@ -2968,7 +3047,7 @@ describe("Integrasi Layanan Apps Script (Fase 1 & Fase 2)", () => {
       expect(repo.updateReportStatus("rep_missing", "resolved")).toBe(false);
     });
 
-    it("onOpen() membangun menu Temu Waktu murni UI tanpa memanggil PropertiesService, DriveApp, Session, atau LockService", async () => {
+    it("onOpen() membangun menu Temu Waktu murni UI tanpa memanggil PropertiesService, DriveApp, Session, LockService, atau ScriptApp", async () => {
       const sheets = createEmptyDbSheets();
       const env = setupGasGlobals({ sheets });
 
@@ -2978,6 +3057,7 @@ describe("Integrasi Layanan Apps Script (Fase 1 & Fase 2)", () => {
       delete globalAny.DriveApp;
       delete globalAny.Session;
       delete globalAny.LockService;
+      delete globalAny.ScriptApp;
 
       const { onOpen } = await import("../src/Code");
       expect(() => onOpen()).not.toThrow();
@@ -2991,6 +3071,7 @@ describe("Integrasi Layanan Apps Script (Fase 1 & Fase 2)", () => {
         { caption: "Tangguhkan / Aktifkan kembali", functionName: "adminToggleSuspendSelectedOrder" },
         { caption: "Hapus permanen order terpilih", functionName: "adminPermanentlyDeleteSelectedOrder" },
         { caption: "Buat kode pengujian", functionName: "adminCreateTestOrder" },
+        { caption: "Pasang/Periksa Trigger Cron Harian", functionName: "adminInstallOrCheckDailyCronTrigger" },
       ]);
     });
 
@@ -3472,6 +3553,192 @@ describe("Integrasi Layanan Apps Script (Fase 1 & Fase 2)", () => {
       expect(alertMsg).toContain(`https://hadiah.example.com/kelola/${orderCode}?t=`);
       expect(alertMsg).toContain(`https://hadiah.example.com/preview/${orderCode}?a=`);
       expect(alertMsg).toContain(`https://hadiah.example.com/kelola/${orderCode}?a=`);
+    });
+  });
+
+  describe("cron.ts & adminInstallOrCheckDailyCronTrigger", () => {
+    it("installOrCheckDailyCronTrigger() membuat 1 trigger harian (everyDays(1).atHour(3)), idempoten pada panggilan ke-2, dan membersihkan duplikat", async () => {
+      const env = setupGasGlobals();
+      const { installOrCheckDailyCronTrigger } = await import("../src/Code");
+
+      // 1. Belum ada trigger -> created
+      const r1 = installOrCheckDailyCronTrigger();
+      expect(r1).toEqual({
+        status: "created",
+        triggerCount: 1,
+        handler: "runDailyMaintenance",
+        hour: 3,
+      });
+      expect(env.triggers).toHaveLength(1);
+      expect(env.triggers[0]).toMatchObject({
+        handlerFunction: "runDailyMaintenance",
+        everyDays: 1,
+        atHour: 3,
+      });
+
+      // 2. Panggilan ke-2 -> already_installed, tidak menambah duplikat
+      const r2 = installOrCheckDailyCronTrigger();
+      expect(r2).toEqual({
+        status: "already_installed",
+        triggerCount: 1,
+        handler: "runDailyMaintenance",
+        hour: 3,
+      });
+      expect(env.triggers).toHaveLength(1);
+
+      // 3. Bila ada 2 trigger duplikat + 1 trigger lain -> deduplicated menjadi 1 trigger runDailyMaintenance, trigger lain tetap utuh
+      vi.resetModules();
+      const envDup = setupGasGlobals({
+        initialTriggers: [
+          { handlerFunction: "otherHandler" },
+          { handlerFunction: "runDailyMaintenance", everyDays: 1, atHour: 3 },
+          { handlerFunction: "runDailyMaintenance", everyDays: 1, atHour: 3 },
+        ],
+      });
+      const codeMod2 = await import("../src/Code");
+      const r3 = codeMod2.installOrCheckDailyCronTrigger();
+      expect(r3).toEqual({
+        status: "deduplicated",
+        triggerCount: 1,
+        handler: "runDailyMaintenance",
+        hour: 3,
+      });
+      expect(
+        envDup.triggers.filter((t) => t.handlerFunction === "runDailyMaintenance"),
+      ).toHaveLength(1);
+      expect(
+        envDup.triggers.filter((t) => t.handlerFunction === "otherHandler"),
+      ).toHaveLength(1);
+    });
+
+    it("adminInstallOrCheckDailyCronTrigger() memasang trigger melalui menu dan menampilkan ringkasan Bahasa Indonesia via ui.alert", async () => {
+      const env = setupGasGlobals();
+      const { adminInstallOrCheckDailyCronTrigger } = await import("../src/Code");
+
+      adminInstallOrCheckDailyCronTrigger();
+      expect(env.triggers).toHaveLength(1);
+      expect(env.alertCalls).toHaveLength(1);
+      expect(env.alertCalls[0].join(" ")).toContain("runDailyMaintenance");
+      expect(env.alertCalls[0].join(" ")).toContain("03:00");
+
+      adminInstallOrCheckDailyCronTrigger();
+      expect(env.triggers).toHaveLength(1);
+      expect(env.alertCalls).toHaveLength(2);
+      expect(env.alertCalls[1].join(" ")).toContain("sudah terpasang");
+    });
+
+    it("runDailyMaintenance() memproses order kedaluwarsa di Sheets + Drive secara idempoten dan menulis Audit", async () => {
+      const sheets = createEmptyDbSheets();
+      sheets.Settings.rows.push(["grace_days", "30"]);
+      const pastDraftIso = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
+      const pastActiveIso = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+
+      sheets.Orders.rows.push(
+        [
+          "TW-CRQNDRF2",
+          "birthday-story",
+          "draft",
+          "hash-d",
+          "Buyer D",
+          "628111",
+          35000,
+          "",
+          "",
+          "",
+          "",
+          "",
+          pastDraftIso,
+          pastDraftIso,
+          pastDraftIso,
+          "",
+          "drv_cron_fld_1",
+          "",
+        ],
+        [
+          "TW-CRQNACT2",
+          "birthday-story",
+          "active",
+          "hash-a",
+          "Buyer A",
+          "628222",
+          35000,
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          pastDraftIso,
+          pastDraftIso,
+          "pidcronact23",
+          "",
+          "",
+        ],
+      );
+      sheets.Gifts.rows.push(
+        [
+          "",
+          "TW-CRQNDRF2",
+          "",
+          "{}",
+          "{}",
+          "",
+          "",
+          "",
+          "",
+          "",
+          false,
+          0,
+          "",
+          "",
+        ],
+        [
+          "pidcronact23",
+          "TW-CRQNACT2",
+          "",
+          "{}",
+          "{}",
+          "",
+          "",
+          "",
+          pastDraftIso,
+          pastActiveIso,
+          false,
+          0,
+          "",
+          "",
+        ],
+      );
+
+      const removedIds: string[] = [];
+      setupGasGlobals({
+        sheets,
+        driveRemoveHandler: (fileId) => {
+          removedIds.push(fileId);
+        },
+      });
+
+      const { runDailyMaintenance } = await import("../src/Code");
+      const first = runDailyMaintenance();
+
+      expect(first.ok).toBe(true);
+      expect(first.draftsDeleted).toBe(1);
+      expect(first.giftsExpired).toBe(1);
+      expect(first.expiredDeleted).toBe(0);
+      expect(removedIds).toEqual(["drv_cron_fld_1"]);
+      expect(sheets.Orders.rows[1][2]).toBe("deleted");
+      expect(sheets.Orders.rows[1][4]).toBe("");
+      expect(sheets.Orders.rows[2][2]).toBe("expired");
+      expect(sheets.Audit.rows).toHaveLength(2);
+      expect(sheets.Audit.rows[1][1]).toBe("system-cron");
+      expect(sheets.Audit.rows[1][2]).toBe("CRON_DAILY_MAINTENANCE");
+
+      const second = runDailyMaintenance();
+      expect(second.draftsDeleted).toBe(0);
+      expect(second.giftsExpired).toBe(0);
+      expect(second.expiredDeleted).toBe(0);
+      expect(removedIds).toHaveLength(1);
+      expect(sheets.Audit.rows).toHaveLength(3);
     });
   });
 });

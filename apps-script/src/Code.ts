@@ -2,6 +2,7 @@ import {
   adminApproveSelectedOrder,
   adminCreateTestOrder,
   adminExtendSelectedOrder,
+  adminInstallOrCheckDailyCronTrigger,
   adminPermanentlyDeleteSelectedOrder,
   adminRejectSelectedOrder,
   adminToggleSuspendSelectedOrder,
@@ -34,6 +35,10 @@ import {
   handleUploadPhoto,
 } from "./core/order-handlers";
 import type { CacheStore } from "./core/ratelimit";
+import {
+  installOrCheckDailyCronTrigger,
+  runDailyMaintenance,
+} from "./cron";
 import { createDriveOrderStore } from "./drive";
 import {
   cleanupLiveTestOrders,
@@ -231,4 +236,7 @@ export {
   adminToggleSuspendSelectedOrder,
   adminPermanentlyDeleteSelectedOrder,
   adminCreateTestOrder,
+  adminInstallOrCheckDailyCronTrigger,
+  runDailyMaintenance,
+  installOrCheckDailyCronTrigger,
 };

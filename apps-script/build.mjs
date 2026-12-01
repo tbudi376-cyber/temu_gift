@@ -29,6 +29,9 @@ await build({
       "function adminToggleSuspendSelectedOrder() { return __TemuWaktuApp.adminToggleSuspendSelectedOrder(); }",
       "function adminPermanentlyDeleteSelectedOrder() { return __TemuWaktuApp.adminPermanentlyDeleteSelectedOrder(); }",
       "function adminCreateTestOrder() { return __TemuWaktuApp.adminCreateTestOrder(); }",
+      "function adminInstallOrCheckDailyCronTrigger() { return __TemuWaktuApp.adminInstallOrCheckDailyCronTrigger(); }",
+      "function runDailyMaintenance() { return __TemuWaktuApp.runDailyMaintenance(); }",
+      "function installOrCheckDailyCronTrigger() { return __TemuWaktuApp.installOrCheckDailyCronTrigger(); }",
     ].join("\n"),
   },
 });

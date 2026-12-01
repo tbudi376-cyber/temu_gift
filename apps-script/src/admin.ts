@@ -16,6 +16,7 @@ import {
   resolveOrderCodeFromSheetSelection,
   toggleSuspendOrder,
 } from "./core/admin-actions";
+import { installOrCheckDailyCronTrigger } from "./cron";
 import { createDriveOrderStore } from "./drive";
 import { createSheetsRepository } from "./sheets";
 
@@ -109,6 +110,10 @@ export function onOpen(): void {
     )
     .addSeparator()
     .addItem("Buat kode pengujian", "adminCreateTestOrder")
+    .addItem(
+      "Pasang/Periksa Trigger Cron Harian",
+      "adminInstallOrCheckDailyCronTrigger",
+    )
     .addToUi();
 }
 
@@ -306,4 +311,21 @@ export function adminCreateTestOrder(): void {
     `Draf berlaku hingga: ${res.data.draftExpiresAt}`,
   ];
   ui.alert("Order Uji Berhasil Dibuat", lines.join("\n"), ui.ButtonSet.OK);
+}
+
+export function adminInstallOrCheckDailyCronTrigger(): void {
+  const ui = SpreadsheetApp.getUi();
+  const res = installOrCheckDailyCronTrigger();
+  const formattedHour = `${String(res.hour).padStart(2, "0")}:00`;
+
+  let message: string;
+  if (res.status === "created") {
+    message = `Trigger cron harian (${res.handler}) berhasil dipasang untuk berjalan setiap hari pukul ${formattedHour}.`;
+  } else if (res.status === "deduplicated") {
+    message = `Ditemukan trigger duplikat untuk ${res.handler}. Duplikat telah dibersihkan sehingga tersisa ${res.triggerCount} trigger aktif (pukul ${formattedHour}).`;
+  } else {
+    message = `Trigger cron harian (${res.handler}) sudah terpasang (${res.triggerCount} trigger aktif, pukul ${formattedHour}).`;
+  }
+
+  ui.alert("Trigger Cron Harian", message, ui.ButtonSet.OK);
 }
