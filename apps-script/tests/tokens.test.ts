@@ -7,12 +7,20 @@ import {
   utf8ToBytes,
 } from "../src/core/crypto";
 import {
+  assertValidAdminSecret,
   assertValidHmacSecret,
+  buildAdminManageLink,
+  buildAdminPreviewLink,
+  buildDriveFileLink,
+  createAdminSignature,
   createUnlockToken,
   hashGiftPassword,
   hashManageToken,
+  MIN_ADMIN_SECRET_LENGTH,
   MIN_HMAC_SECRET_LENGTH,
+  normalizeSiteBaseUrl,
   UNLOCK_TOKEN_TTL_MS,
+  verifyAdminSignature,
   verifyGiftPassword,
   verifyManageToken,
   verifyUnlockToken,
@@ -259,5 +267,113 @@ describe("hashGiftPassword & verifyGiftPassword", () => {
     expect(verifyGiftPassword(VALID_SECRET, salt, password, "")).toBe(false);
     expect(verifyGiftPassword(VALID_SECRET, salt, password, mutateOneChar(hash, 0))).toBe(false);
     expect(() => verifyGiftPassword("pendek", salt, password, hash)).toThrow();
+  });
+});
+
+describe("ADMIN_SECRET & tanda tangan admin (?a=)", () => {
+  it("memiliki MIN_ADMIN_SECRET_LENGTH = 16 dan assertValidAdminSecret menolak secret kosong/pendek", () => {
+    expect(MIN_ADMIN_SECRET_LENGTH).toBe(16);
+    expect(() => assertValidAdminSecret("")).toThrow(/ADMIN_SECRET/);
+    expect(() => assertValidAdminSecret("   ")).toThrow(/ADMIN_SECRET/);
+    expect(() => assertValidAdminSecret("\t\n ")).toThrow(/ADMIN_SECRET/);
+    expect(() => assertValidAdminSecret(" ".repeat(20))).toThrow(/ADMIN_SECRET/);
+    expect(() => assertValidAdminSecret("a".repeat(15))).toThrow(/ADMIN_SECRET/);
+    expect(() => assertValidAdminSecret("   pendek          ")).toThrow(/ADMIN_SECRET/);
+    expect(() => assertValidAdminSecret("a".repeat(16))).not.toThrow();
+    expect(() => assertValidAdminSecret(VALID_SECRET)).not.toThrow();
+  });
+
+  it("createAdminSignature bersifat deterministik, menormalkan huruf besar, dan berformat base64url bersih 43 karakter", () => {
+    const sigUpper = createAdminSignature(VALID_SECRET, "TW-ABCD2345");
+    const sigLower = createAdminSignature(VALID_SECRET, "  tw-abcd2345  ");
+
+    expect(sigUpper).toBe(sigLower);
+    expect(sigUpper).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(sigUpper).toBe(hmacSha256Base64Url(VALID_SECRET, "TW-ABCD2345"));
+
+    expect(createAdminSignature(VALID_SECRET, "TW-EFGH6789")).not.toBe(sigUpper);
+    expect(createAdminSignature(OTHER_SECRET, "TW-ABCD2345")).not.toBe(sigUpper);
+
+    expect(() => createAdminSignature("pendek", "TW-ABCD2345")).toThrow();
+    expect(() => createAdminSignature(VALID_SECRET, "")).toThrow();
+    expect(() => createAdminSignature(VALID_SECRET, "   ")).toThrow();
+  });
+
+  it("verifyAdminSignature menerima tanda tangan valid dan menolak mutasi, panjang salah, atau string > 256 karakter", () => {
+    const sig = createAdminSignature(VALID_SECRET, "TW-ABCD2345");
+
+    expect(verifyAdminSignature(VALID_SECRET, "TW-ABCD2345", sig)).toBe(true);
+    expect(verifyAdminSignature(VALID_SECRET, "tw-abcd2345", sig)).toBe(true);
+    expect(verifyAdminSignature(VALID_SECRET, "TW-ABCD2345", mutateOneChar(sig, 5))).toBe(false);
+    expect(verifyAdminSignature(VALID_SECRET, "TW-ABCD2345", sig.slice(0, -1))).toBe(false);
+    expect(verifyAdminSignature(VALID_SECRET, "TW-ABCD2345", `${sig}x`)).toBe(false);
+    expect(verifyAdminSignature(VALID_SECRET, "TW-ABCD2345", "")).toBe(false);
+    expect(verifyAdminSignature(VALID_SECRET, "TW-EFGH6789", sig)).toBe(false);
+    expect(verifyAdminSignature(OTHER_SECRET, "TW-ABCD2345", sig)).toBe(false);
+    expect(verifyAdminSignature(VALID_SECRET, "", sig)).toBe(false);
+    expect(verifyAdminSignature(VALID_SECRET, "   ", sig)).toBe(false);
+    expect(verifyAdminSignature(VALID_SECRET, "TW-ABCD2345", "a".repeat(257))).toBe(false);
+
+    expect(() => verifyAdminSignature("pendek", "TW-ABCD2345", sig)).toThrow();
+  });
+});
+
+describe("helper URL admin & Drive", () => {
+  it("normalizeSiteBaseUrl hanya menerima http(s)://, memangkas spasi & trailing slash, serta menolak skema berbahaya", () => {
+    expect(normalizeSiteBaseUrl("")).toBe("");
+    expect(normalizeSiteBaseUrl("   ")).toBe("");
+    expect(normalizeSiteBaseUrl("https://gift.example.com/")).toBe("https://gift.example.com");
+    expect(normalizeSiteBaseUrl("  https://gift.example.com///  ")).toBe("https://gift.example.com");
+    expect(normalizeSiteBaseUrl("HTTP://localhost:3000/")).toBe("HTTP://localhost:3000");
+    expect(normalizeSiteBaseUrl("https://gift.example.com/subpath/")).toBe(
+      "https://gift.example.com/subpath",
+    );
+
+    expect(normalizeSiteBaseUrl("javascript:alert(1)")).toBe("");
+    expect(normalizeSiteBaseUrl("JAVASCRIPT:alert(1)")).toBe("");
+    expect(normalizeSiteBaseUrl("data:text/html,<script>alert(1)</script>")).toBe("");
+    expect(normalizeSiteBaseUrl("ftp://files.example.com")).toBe("");
+    expect(normalizeSiteBaseUrl("file:///etc/passwd")).toBe("");
+    expect(normalizeSiteBaseUrl("/preview/TW-ABCD2345")).toBe("");
+    expect(normalizeSiteBaseUrl("gift.example.com")).toBe("");
+    expect(normalizeSiteBaseUrl("https://")).toBe("");
+    expect(normalizeSiteBaseUrl("https://gift.example.com?a=1")).toBe("");
+    expect(normalizeSiteBaseUrl("https://gift.example.com#hash")).toBe("");
+  });
+
+  it("buildAdminPreviewLink & buildAdminManageLink membangun path relatif aman atau full URL http(s)", () => {
+    const sig = createAdminSignature(VALID_SECRET, "TW-ABCD2345");
+
+    expect(buildAdminPreviewLink("", "tw-abcd2345", sig)).toBe(
+      `/preview/TW-ABCD2345?a=${sig}`,
+    );
+    expect(buildAdminManageLink("", "tw-abcd2345", sig)).toBe(
+      `/kelola/TW-ABCD2345?a=${sig}`,
+    );
+
+    expect(buildAdminPreviewLink("https://gift.example.com/", "TW-ABCD2345", sig)).toBe(
+      `https://gift.example.com/preview/TW-ABCD2345?a=${sig}`,
+    );
+    expect(buildAdminManageLink("https://gift.example.com/", "TW-ABCD2345", sig)).toBe(
+      `https://gift.example.com/kelola/TW-ABCD2345?a=${sig}`,
+    );
+
+    // Fallback aman jika siteBaseUrl memakai skema berbahaya
+    expect(buildAdminPreviewLink("javascript:alert(1)", "TW-ABCD2345", sig)).toBe(
+      `/preview/TW-ABCD2345?a=${sig}`,
+    );
+    expect(buildAdminManageLink("data:text/html,xss", "TW-ABCD2345", sig)).toBe(
+      `/kelola/TW-ABCD2345?a=${sig}`,
+    );
+    expect(buildAdminPreviewLink("ftp://files.example.com", "TW-ABCD2345", sig)).toBe(
+      `/preview/TW-ABCD2345?a=${sig}`,
+    );
+  });
+
+  it("buildDriveFileLink mengembalikan URL Drive view atau string kosong bila ID kosong", () => {
+    expect(buildDriveFileLink("drv_123")).toBe("https://drive.google.com/file/d/drv_123/view");
+    expect(buildDriveFileLink("  drv_123  ")).toBe("https://drive.google.com/file/d/drv_123/view");
+    expect(buildDriveFileLink("")).toBe("");
+    expect(buildDriveFileLink("   ")).toBe("");
   });
 });

@@ -1,5 +1,9 @@
 import { sha256, utf8ToBytes } from "./core/crypto";
-import { assertValidHmacSecret } from "./core/tokens";
+import {
+  assertValidAdminSecret,
+  assertValidHmacSecret,
+  normalizeSiteBaseUrl,
+} from "./core/tokens";
 
 /**
  * Membaca HMAC_SECRET dari Script Properties tanpa nilai fallback hardcoded.
@@ -9,6 +13,39 @@ export function getHmacSecret(): string {
     PropertiesService.getScriptProperties().getProperty("HMAC_SECRET") ?? "";
   assertValidHmacSecret(secret);
   return secret;
+}
+
+/**
+ * Membaca ADMIN_SECRET dari Script Properties secara fail-closed tanpa fallback hardcoded.
+ */
+export function getAdminSecret(): string {
+  const secret =
+    PropertiesService.getScriptProperties().getProperty("ADMIN_SECRET") ?? "";
+  assertValidAdminSecret(secret);
+  return secret;
+}
+
+/**
+ * Membaca ADMIN_SECRET secara opsional: mengembalikan null bila belum disetel/kosong,
+ * tetapi tetap melempar error bila sudah disetel dengan panjang < 16 karakter.
+ */
+export function getOptionalAdminSecret(): string | null {
+  const raw =
+    PropertiesService.getScriptProperties().getProperty("ADMIN_SECRET");
+  if (raw === null || raw.trim().length === 0) {
+    return null;
+  }
+  assertValidAdminSecret(raw);
+  return raw;
+}
+
+/**
+ * Membaca SITE_URL opsional dari Script Properties dengan validasi skema http(s)://.
+ */
+export function getOptionalSiteUrl(): string {
+  const raw =
+    PropertiesService.getScriptProperties().getProperty("SITE_URL") ?? "";
+  return normalizeSiteBaseUrl(raw);
 }
 
 /**

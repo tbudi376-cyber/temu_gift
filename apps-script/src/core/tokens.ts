@@ -10,6 +10,8 @@ import {
 
 export const UNLOCK_TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
 export const MIN_HMAC_SECRET_LENGTH = 16;
+export const MIN_ADMIN_SECRET_LENGTH = 16;
+const MAX_ADMIN_SIGNATURE_LENGTH = 256;
 
 export type UnlockTokenPayload = {
   pid: string;
@@ -23,18 +25,26 @@ export type VerifyUnlockTokenResult =
       reason: "MALFORMED" | "INVALID_SIGNATURE" | "EXPIRED" | "PID_MISMATCH";
     };
 
+function assertValidSecret(secret: string, name: string, minLength: number): void {
+  if (typeof secret !== "string" || secret.trim().length < minLength) {
+    throw new Error(
+      `${name} tidak valid: minimal ${minLength} karakter dan tidak boleh kosong.`,
+    );
+  }
+}
+
 /**
  * Memastikan HMAC secret tersedia, bukan spasi saja, dan minimal 16 karakter.
  */
 export function assertValidHmacSecret(secret: string): void {
-  if (
-    typeof secret !== "string" ||
-    secret.trim().length < MIN_HMAC_SECRET_LENGTH
-  ) {
-    throw new Error(
-      `HMAC_SECRET tidak valid: minimal ${MIN_HMAC_SECRET_LENGTH} karakter dan tidak boleh kosong.`,
-    );
-  }
+  assertValidSecret(secret, "HMAC_SECRET", MIN_HMAC_SECRET_LENGTH);
+}
+
+/**
+ * Memastikan ADMIN_SECRET tersedia, bukan spasi saja, dan minimal 16 karakter.
+ */
+export function assertValidAdminSecret(secret: string): void {
+  assertValidSecret(secret, "ADMIN_SECRET", MIN_ADMIN_SECRET_LENGTH);
 }
 
 export function hashManageToken(secret: string, rawToken: string): string {
@@ -202,4 +212,100 @@ export function verifyGiftPassword(
   }
   const actualHash = hashGiftPassword(secret, salt, password);
   return timingSafeEqual(actualHash, expectedHash);
+}
+
+/**
+ * Membuat tanda tangan HMAC-SHA256 base64url atas kode order yang dinormalisasi huruf besar.
+ */
+export function createAdminSignature(adminSecret: string, orderCode: string): string {
+  assertValidAdminSecret(adminSecret);
+  if (typeof orderCode !== "string" || orderCode.trim().length === 0) {
+    throw new Error("orderCode untuk tanda tangan admin tidak boleh kosong.");
+  }
+  return hmacSha256Base64Url(adminSecret, orderCode.trim().toUpperCase());
+}
+
+/**
+ * Memverifikasi tanda tangan admin (`?a=`) secara waktu-konstan.
+ */
+export function verifyAdminSignature(
+  adminSecret: string,
+  orderCode: string,
+  signature: string,
+): boolean {
+  assertValidAdminSecret(adminSecret);
+  if (
+    typeof orderCode !== "string" ||
+    orderCode.trim().length === 0 ||
+    typeof signature !== "string" ||
+    signature.length === 0 ||
+    signature.length > MAX_ADMIN_SIGNATURE_LENGTH
+  ) {
+    return false;
+  }
+  const expected = createAdminSignature(adminSecret, orderCode);
+  return timingSafeEqual(expected, signature);
+}
+
+/**
+ * Menormalkan SITE_URL: hanya menerima skema http:// atau https:// (case-insensitive),
+ * memangkas spasi serta trailing slash, dan mengembalikan "" untuk skema/input tidak aman.
+ */
+export function normalizeSiteBaseUrl(siteBaseUrl: string): string {
+  if (typeof siteBaseUrl !== "string") {
+    return "";
+  }
+  const trimmed = siteBaseUrl.trim();
+  if (trimmed.length === 0) {
+    return "";
+  }
+  if (!/^https?:\/\/[^\u0000-\u0020\s/?#\u007f]+(?:\/[^\u0000-\u0020\s?#\u007f]*)?$/i.test(trimmed)) {
+    return "";
+  }
+  return trimmed.replace(/\/+$/, "");
+}
+
+function buildAdminOrderLink(
+  routeSegment: "preview" | "kelola",
+  siteBaseUrl: string,
+  orderCode: string,
+  adminSig: string,
+): string {
+  if (typeof orderCode !== "string" || orderCode.trim().length === 0) {
+    throw new Error("orderCode untuk tautan admin tidak boleh kosong.");
+  }
+  if (typeof adminSig !== "string" || adminSig.trim().length === 0) {
+    throw new Error("adminSig untuk tautan admin tidak boleh kosong.");
+  }
+  const base = normalizeSiteBaseUrl(siteBaseUrl);
+  const code = encodeURIComponent(orderCode.trim().toUpperCase());
+  const sig = encodeURIComponent(adminSig.trim());
+  return `${base}/${routeSegment}/${code}?a=${sig}`;
+}
+
+export function buildAdminPreviewLink(
+  siteBaseUrl: string,
+  orderCode: string,
+  adminSig: string,
+): string {
+  return buildAdminOrderLink("preview", siteBaseUrl, orderCode, adminSig);
+}
+
+export function buildAdminManageLink(
+  siteBaseUrl: string,
+  orderCode: string,
+  adminSig: string,
+): string {
+  return buildAdminOrderLink("kelola", siteBaseUrl, orderCode, adminSig);
+}
+
+export function buildDriveFileLink(driveFileId: string): string {
+  if (typeof driveFileId !== "string") {
+    return "";
+  }
+  const trimmed = driveFileId.trim();
+  if (trimmed.length === 0) {
+    return "";
+  }
+  return `https://drive.google.com/file/d/${encodeURIComponent(trimmed)}/view`;
 }

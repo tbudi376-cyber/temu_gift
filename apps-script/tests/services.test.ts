@@ -447,6 +447,66 @@ describe("Integrasi Layanan Apps Script (Fase 1 & Fase 2)", () => {
       expect(b48).toHaveLength(48);
       expect(bytesToHex(b16)).not.toBe(bytesToHex(gasRandomBytes(16)));
     });
+
+    it("getAdminSecret membaca ADMIN_SECRET tanpa fallback hardcoded dan menolak kosong/pendek", async () => {
+      setupGasGlobals({ scriptProperties: { ADMIN_SECRET: VALID_SECRET } });
+      const { getAdminSecret } = await import("../src/auth");
+      expect(getAdminSecret()).toBe(VALID_SECRET);
+
+      setupGasGlobals({ scriptProperties: {} });
+      expect(() => getAdminSecret()).toThrow(/ADMIN_SECRET/);
+
+      setupGasGlobals({ scriptProperties: { ADMIN_SECRET: "" } });
+      expect(() => getAdminSecret()).toThrow(/ADMIN_SECRET/);
+
+      setupGasGlobals({ scriptProperties: { ADMIN_SECRET: "   " } });
+      expect(() => getAdminSecret()).toThrow(/ADMIN_SECRET/);
+
+      setupGasGlobals({ scriptProperties: { ADMIN_SECRET: "pendek" } });
+      expect(() => getAdminSecret()).toThrow(/ADMIN_SECRET/);
+    });
+
+    it("getOptionalAdminSecret mengembalikan null bila belum disetel/kosong dan melempar bila < 16 karakter", async () => {
+      setupGasGlobals({ scriptProperties: {} });
+      const { getOptionalAdminSecret } = await import("../src/auth");
+      expect(getOptionalAdminSecret()).toBeNull();
+
+      setupGasGlobals({ scriptProperties: { ADMIN_SECRET: "" } });
+      expect(getOptionalAdminSecret()).toBeNull();
+
+      setupGasGlobals({ scriptProperties: { ADMIN_SECRET: "   " } });
+      expect(getOptionalAdminSecret()).toBeNull();
+
+      setupGasGlobals({ scriptProperties: { ADMIN_SECRET: "pendek" } });
+      expect(() => getOptionalAdminSecret()).toThrow(/ADMIN_SECRET/);
+
+      setupGasGlobals({ scriptProperties: { ADMIN_SECRET: VALID_SECRET } });
+      expect(getOptionalAdminSecret()).toBe(VALID_SECRET);
+    });
+
+    it("getOptionalSiteUrl menerima http(s):// dengan trim + hapus trailing slash dan menolak skema tidak aman", async () => {
+      setupGasGlobals({ scriptProperties: {} });
+      const { getOptionalSiteUrl } = await import("../src/auth");
+      expect(getOptionalSiteUrl()).toBe("");
+
+      setupGasGlobals({ scriptProperties: { SITE_URL: "  https://gift.example.com///  " } });
+      expect(getOptionalSiteUrl()).toBe("https://gift.example.com");
+
+      setupGasGlobals({ scriptProperties: { SITE_URL: "HTTP://localhost:3000/" } });
+      expect(getOptionalSiteUrl()).toBe("HTTP://localhost:3000");
+
+      setupGasGlobals({ scriptProperties: { SITE_URL: "javascript:alert(1)" } });
+      expect(getOptionalSiteUrl()).toBe("");
+
+      setupGasGlobals({ scriptProperties: { SITE_URL: "data:text/html,<script>alert(1)</script>" } });
+      expect(getOptionalSiteUrl()).toBe("");
+
+      setupGasGlobals({ scriptProperties: { SITE_URL: "ftp://files.example.com" } });
+      expect(getOptionalSiteUrl()).toBe("");
+
+      setupGasGlobals({ scriptProperties: { SITE_URL: "file:///etc/passwd" } });
+      expect(getOptionalSiteUrl()).toBe("");
+    });
   });
 
   describe("drive.ts", () => {
