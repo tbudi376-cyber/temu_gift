@@ -5,8 +5,16 @@ import { SHEET_SCHEMAS } from "../src/core/schema";
 import { verifyGiftPassword } from "../src/core/tokens";
 
 const VALID_SECRET = "rahasia-uji-temu-waktu-minimal-32-karakter";
+const VALID_ADMIN_SECRET = "rahasia-admin-temu-waktu-minimal-32-karakter";
 
 type CellValue = string | number | boolean | Date;
+
+interface MockRichTextValue {
+  text: string;
+  linkUrl: string | null;
+  getText: () => string;
+  getLinkUrl: () => string | null;
+}
 
 interface MockSheetState {
   name: string;
@@ -20,6 +28,11 @@ interface MockSheetState {
     numCols: number;
     values: CellValue[][];
   }>;
+  setRichTextCalls: Array<{
+    row: number;
+    col: number;
+    value: MockRichTextValue;
+  }>;
   deleteRowCalls: number[];
 }
 
@@ -30,11 +43,12 @@ function createMockSheet(name: string, initialRows: CellValue[][] = []): MockShe
     frozenRows: 0,
     getValuesCalls: 0,
     setValuesCalls: [],
+    setRichTextCalls: [],
     deleteRowCalls: [],
   };
 }
 
-function makeGasSheetAdapter(state: MockSheetState) {
+function makeGasSheetAdapter(state: MockSheetState, callLog?: string[]) {
   return {
     getName: () => state.name,
     getLastRow: () => state.rows.length,
@@ -48,7 +62,7 @@ function makeGasSheetAdapter(state: MockSheetState) {
       if (rowPosition >= 1 && rowPosition <= state.rows.length) {
         state.rows.splice(rowPosition - 1, 1);
       }
-      return makeGasSheetAdapter(state);
+      return makeGasSheetAdapter(state, callLog);
     },
     getRange: (row: number, col: number, numRows = 1, numCols = 1) => ({
       getValues: () => {
@@ -65,6 +79,7 @@ function makeGasSheetAdapter(state: MockSheetState) {
         return out;
       },
       setValues: (values: CellValue[][]) => {
+        callLog?.push(`setValues:${state.name}`);
         state.setValuesCalls.push({ row, col, numRows, numCols, values });
         for (let r = 0; r < values.length; r += 1) {
           const targetRowIdx = row - 1 + r;
@@ -75,6 +90,10 @@ function makeGasSheetAdapter(state: MockSheetState) {
             state.rows[targetRowIdx][col - 1 + c] = values[r][c];
           }
         }
+      },
+      setRichTextValue: (value: MockRichTextValue) => {
+        callLog?.push(`setRichTextValue:${state.name}:r${row}c${col}`);
+        state.setRichTextCalls.push({ row, col, value });
       },
     }),
   };
@@ -154,12 +173,18 @@ function setupGasGlobals(opts?: {
   const props = { ...(opts?.scriptProperties ?? {}) };
   const sheets = opts?.sheets ?? {};
   const cacheMap = new Map<string, { value: string; ttl: number }>();
+  const callLog: string[] = [];
   let uuidCounter = 0;
   let driveIdCounter = 0;
 
   const lockObj = {
-    tryLock: vi.fn(() => opts?.lockAcquired ?? true),
-    releaseLock: vi.fn(),
+    tryLock: vi.fn(() => {
+      callLog.push("tryLock");
+      return opts?.lockAcquired ?? true;
+    }),
+    releaseLock: vi.fn(() => {
+      callLog.push("releaseLock");
+    }),
   };
 
   const spreadsheetObj = {
@@ -167,14 +192,14 @@ function setupGasGlobals(opts?: {
     getName: () => "Mock Temu Waktu DB",
     getSheetByName: (name: string) => {
       const s = sheets[name];
-      return s ? makeGasSheetAdapter(s) : null;
+      return s ? makeGasSheetAdapter(s, callLog) : null;
     },
     insertSheet: (name: string) => {
       const s = createMockSheet(name);
       sheets[name] = s;
-      return makeGasSheetAdapter(s);
+      return makeGasSheetAdapter(s, callLog);
     },
-    getSheets: () => Object.values(sheets).map((s) => makeGasSheetAdapter(s)),
+    getSheets: () => Object.values(sheets).map((s) => makeGasSheetAdapter(s, callLog)),
   };
 
   const folderById = new Map<string, MockDriveFolderState>();
@@ -292,6 +317,27 @@ function setupGasGlobals(opts?: {
   globalAny.SpreadsheetApp = {
     openById: vi.fn(() => spreadsheetObj),
     getActiveSpreadsheet: vi.fn(() => spreadsheetObj),
+    newRichTextValue: vi.fn(() => {
+      let text = "";
+      let linkUrl: string | null = null;
+      const builder = {
+        setText: (value: string) => {
+          text = value;
+          return builder;
+        },
+        setLinkUrl: (url: string | null) => {
+          linkUrl = url;
+          return builder;
+        },
+        build: (): MockRichTextValue => ({
+          text,
+          linkUrl,
+          getText: () => text,
+          getLinkUrl: () => linkUrl,
+        }),
+      };
+      return builder;
+    }),
   };
 
   globalAny.DriveApp = {
@@ -389,6 +435,7 @@ function setupGasGlobals(opts?: {
     folderById,
     fileById,
     newBlobCalls,
+    callLog,
   };
 }
 
@@ -2441,6 +2488,233 @@ describe("Integrasi Layanan Apps Script (Fase 1 & Fase 2)", () => {
 
       const { cleanupLiveTestOrders } = await import("../src/sheets");
       expect(() => cleanupLiveTestOrders(["TW-ABCD2345"])).toThrow(/SERVER_BUSY/);
+    });
+  });
+
+  describe("Task 2 Fase 3 — RichTextValue bukti bayar, admin_preview_link, & ?a= di Code.ts", () => {
+    it("recordPaymentProofAndSubmitReview dan updateOrderAndGift memasang RichTextValue hyperlink pada kolom 8 (payment_proof_file_id) di dalam withScriptLock setelah setValues tanpa mengubah nilai mentah getValues()", async () => {
+      const sheets = createEmptyDbSheets();
+      const env = setupGasGlobals({
+        sheets,
+        scriptProperties: { HMAC_SECRET: VALID_SECRET },
+      });
+
+      const { createSheetsRepository } = await import("../src/sheets");
+      const repo = createSheetsRepository();
+
+      repo.createOrderWithGift({
+        order: {
+          orderCode: "TW-PAYR1234",
+          templateId: "birthday-story",
+          status: "awaiting_payment",
+          publicId: "",
+          manageTokenHash: "hash-buyer",
+          buyerName: "Dina",
+          buyerWhatsapp: "6281234567890",
+          priceIdr: 35000,
+          paymentProofFileId: "",
+          paidAt: "",
+          reviewedAt: "",
+          rejectReason: "",
+          acceptedTermsAt: "2026-12-01T00:00:00.000Z",
+          draftExpiresAt: "2026-12-08T00:00:00.000Z",
+          createdAt: "2026-12-01T00:00:00.000Z",
+          updatedAt: "2026-12-01T00:00:00.000Z",
+          driveFolderId: "",
+          adminPreviewLink: "",
+        },
+        gift: {
+          publicId: "",
+          orderCode: "TW-PAYR1234",
+          customSlug: "",
+          contentJson: "{}",
+          themeJson: JSON.stringify({ presetId: "rose", motion: "calm" }),
+          passwordHash: "",
+          passwordSalt: "",
+          passwordHint: "",
+          activatedAt: "",
+          expiresAt: "",
+          isSuspended: false,
+          viewCount: 0,
+          firstViewedAt: "",
+          lastViewedAt: "",
+        },
+      });
+
+      env.callLog.length = 0;
+      sheets.Orders.setRichTextCalls.length = 0;
+
+      repo.recordPaymentProofAndSubmitReview({
+        orderCode: "TW-PAYR1234",
+        asset: {
+          assetId: "ast_proof_1",
+          orderCode: "TW-PAYR1234",
+          kind: "payment_proof",
+          driveFileId: "drv_proof_abc123",
+          mime: "image/png",
+          sizeBytes: 2048,
+          createdAt: "2026-12-01T01:00:00.000Z",
+        },
+        paymentProofFileId: "drv_proof_abc123",
+        paidAt: "2026-12-01T01:00:00.000Z",
+        updatedAt: "2026-12-01T01:00:00.000Z",
+      });
+
+      expect(env.callLog).toEqual([
+        "tryLock",
+        "setValues:Assets",
+        "setValues:Orders",
+        "setRichTextValue:Orders:r2c8",
+        "releaseLock",
+      ]);
+      expect(sheets.Orders.setRichTextCalls).toHaveLength(1);
+      expect(sheets.Orders.setRichTextCalls[0].row).toBe(2);
+      expect(sheets.Orders.setRichTextCalls[0].col).toBe(8);
+      expect(sheets.Orders.setRichTextCalls[0].value.getText()).toBe("drv_proof_abc123");
+      expect(sheets.Orders.setRichTextCalls[0].value.getLinkUrl()).toBe(
+        "https://drive.google.com/file/d/drv_proof_abc123/view",
+      );
+
+      // getValues() tetap membaca string mentah ID Drive
+      expect(sheets.Orders.rows[1][7]).toBe("drv_proof_abc123");
+      expect(repo.findOrderByCode("TW-PAYR1234")?.paymentProofFileId).toBe(
+        "drv_proof_abc123",
+      );
+
+      // updateOrderAndGift juga memasang RichTextValue di dalam withScriptLock setelah setValues
+      env.callLog.length = 0;
+      sheets.Orders.setRichTextCalls.length = 0;
+      repo.updateOrderAndGift({
+        orderCode: "TW-PAYR1234",
+        orderPatch: {
+          paymentProofFileId: "drv_proof_xyz789",
+          updatedAt: "2026-12-01T02:00:00.000Z",
+        },
+      });
+      expect(env.callLog).toEqual([
+        "tryLock",
+        "setValues:Orders",
+        "setRichTextValue:Orders:r2c8",
+        "releaseLock",
+      ]);
+      expect(sheets.Orders.setRichTextCalls[0].value.getText()).toBe("drv_proof_xyz789");
+      expect(sheets.Orders.setRichTextCalls[0].value.getLinkUrl()).toBe(
+        "https://drive.google.com/file/d/drv_proof_xyz789/view",
+      );
+      expect(repo.findOrderByCode("TW-PAYR1234")?.paymentProofFileId).toBe(
+        "drv_proof_xyz789",
+      );
+    });
+
+    it("doPost menyambungkan ADMIN_SECRET + SITE_URL untuk admin_preview_link, mode edit ?a= + Audit, dan fail-closed INTERNAL bila ADMIN_SECRET tidak tersedia", async () => {
+      const sheets = createEmptyDbSheets();
+      sheets.Settings.rows.push(["price_idr", "35000"]);
+      sheets.Music.rows.push([
+        "trk_pagi",
+        "Pagi Hangat",
+        "Studio",
+        "CC0",
+        "https://example.test/cc0",
+        "/music/pagi.mp3",
+        "hangat",
+        120,
+        true,
+      ]);
+
+      const env = setupGasGlobals({
+        sheets,
+        scriptProperties: {
+          HMAC_SECRET: VALID_SECRET,
+          ADMIN_SECRET: VALID_ADMIN_SECRET,
+          SITE_URL: "https://hadiah.example.com/",
+        },
+      });
+
+      const { doPost } = await import("../src/Code");
+      const { createAdminSignature } = await import("../src/core/tokens");
+      const post = (payload: Record<string, unknown>) =>
+        JSON.parse(
+          doPost({
+            postData: { contents: JSON.stringify(payload) },
+          } as GoogleAppsScript.Events.DoPost).getContent(),
+        );
+
+      const created = post({
+        action: "createOrder",
+        templateId: "birthday-story",
+      });
+      expect(created.ok).toBe(true);
+      const orderCode = created.data.orderCode as string;
+      const expectedSig = createAdminSignature(VALID_ADMIN_SECRET, orderCode);
+
+      // Kolom 18 (index 17) di Orders terisi admin_preview_link lengkap
+      expect(sheets.Orders.rows[1][17]).toBe(
+        `https://hadiah.example.com/preview/${orderCode}?a=${expectedSig}`,
+      );
+      expect(JSON.stringify(created.data)).not.toContain(expectedSig);
+
+      // Pindahkan ke in_review untuk menguji akses admin
+      sheets.Orders.rows[1][2] = "in_review";
+
+      const previewRes = post({
+        action: "getPreview",
+        orderCode,
+        adminSig: expectedSig,
+      });
+      expect(previewRes.ok).toBe(true);
+      expect(previewRes.data.accessMode).toBe("admin");
+
+      const getOrderRes = post({
+        action: "getOrder",
+        orderCode,
+        adminSig: expectedSig,
+      });
+      expect(getOrderRes.ok).toBe(true);
+      expect(getOrderRes.data.accessMode).toBe("admin");
+      expect(getOrderRes.data.canEdit).toBe(true);
+
+      const saveRes = post({
+        action: "saveOrder",
+        orderCode,
+        adminSig: expectedSig,
+        content: {
+          meta: { templateId: "birthday-story", schemaVersion: 1, lang: "id" },
+          recipient: { name: "Dina", nickname: "Dina" },
+          sender: { name: "Raka" },
+          music: { mode: "none" },
+          photos: [],
+          scenes: {
+            intro: { lines: ["Hai Dina"] },
+            quiz: { enabled: false, questions: [] },
+            letter: { enabled: false, paragraphs: [], signature: "" },
+            finale: { headline: "Selamat", polaroidPhotoIndex: 0, polaroidCaption: "" },
+          },
+        },
+      });
+      expect(saveRes.ok).toBe(true);
+      expect(sheets.Audit.rows).toHaveLength(2);
+      expect(sheets.Audit.rows[1][1]).toBe("admin-link");
+      expect(sheets.Audit.rows[1][2]).toBe("ADMIN_EDIT_ORDER");
+      expect(sheets.Audit.rows[1][3]).toBe(orderCode);
+
+      const submitDenied = post({
+        action: "submitOrder",
+        orderCode,
+        adminSig: expectedSig,
+        acceptedTerms: true,
+      });
+      expect(submitDenied.ok).toBe(false);
+      expect(submitDenied.error.code).toBe("FORBIDDEN");
+
+      // Hapus ADMIN_SECRET -> permintaan adminSig harus fail-closed INTERNAL
+      delete env.props.ADMIN_SECRET;
+      const failClosed = post({
+        action: "getOrder",
+        orderCode,
+        adminSig: expectedSig,
+      });
+      expect(failClosed.ok).toBe(false);
+      expect(failClosed.error.code).toBe("INTERNAL");
     });
   });
 });

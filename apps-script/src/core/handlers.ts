@@ -92,6 +92,23 @@ export interface MusicTrackRecord {
   isActive: boolean;
 }
 
+export interface AuditEntry {
+  timestamp: string;
+  adminEmail: string;
+  action: string;
+  orderCode: string;
+  detail: string;
+}
+
+export interface ReportRecord {
+  reportId: string;
+  publicId: string;
+  reason: string;
+  note: string;
+  status: string;
+  createdAt: string;
+}
+
 export interface GiftRepository {
   readSettingsMap(): Record<string, string>;
   listActiveTemplates(): TemplateRecord[];

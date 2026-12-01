@@ -14,6 +14,7 @@ import {
 } from "./gift-validation";
 import {
   type AssetFullRecord,
+  type AuditEntry,
   buildPhotoThumbnailUrl,
   buildPhotoUrlMap,
   DEFAULT_THEME,
@@ -66,8 +67,12 @@ import {
   type OrderStatus,
 } from "./status";
 import {
+  assertValidAdminSecret,
+  buildAdminPreviewLink,
+  createAdminSignature,
   hashGiftPassword,
   hashManageToken,
+  verifyAdminSignature,
   verifyManageToken,
 } from "./tokens";
 
@@ -144,7 +149,9 @@ export interface OrderRepository extends GiftRepository {
     paymentProofFileId: string;
     paidAt: string;
     updatedAt: string;
+    adminPreviewLink?: string;
   }): void;
+  appendAuditEntry?(entry: AuditEntry): void;
 }
 
 export interface OrderHandlerDeps {
@@ -152,6 +159,8 @@ export interface OrderHandlerDeps {
   drive: OrderDriveStore;
   cache: CacheStore;
   getHmacSecret: () => string;
+  getAdminSecret?: () => string;
+  siteBaseUrl?: string;
   randomBytes: RandomBytesFn;
   turnstile?: TurnstileVerifier;
   nowMs?: () => number;
@@ -179,6 +188,7 @@ export interface GetOrderData {
   templateId: string;
   status: OrderStatus | string;
   canEdit: boolean;
+  accessMode: "buyer" | "admin";
   buyerName: string;
   buyerWhatsapp: string;
   priceIdr: number;
@@ -255,6 +265,7 @@ export interface PreviewOrderData {
   orderCode: string;
   templateId: string;
   status: string;
+  accessMode: "buyer" | "admin";
   theme: GiftThemeConfig;
   content: Record<string, unknown>;
   photoUrls: Record<string, string>;
@@ -272,6 +283,20 @@ const MAX_ORDER_CODE_ATTEMPTS = 10;
 const DEFAULT_PRICE_IDR = 35_000;
 const DEFAULT_DRAFT_DAYS = 7;
 const MAX_MANAGE_TOKEN_LENGTH = 256;
+const ADMIN_STRICT_EDIT_STATUSES = new Set<string>([
+  "awaiting_payment",
+  "in_review",
+  "active",
+  "expired",
+]);
+const ADMIN_EDITABLE_ORDER_STATUSES = [
+  "draft",
+  "awaiting_payment",
+  "rejected",
+  "in_review",
+  "active",
+  "expired",
+] as const;
 
 function extractTokenInput(body: Record<string, unknown>): string {
   const raw = body.token !== undefined ? body.token : body.manageToken;
@@ -280,6 +305,38 @@ function extractTokenInput(body: Record<string, unknown>): string {
   }
   const trimmed = raw.trim();
   return trimmed.length > MAX_MANAGE_TOKEN_LENGTH ? "" : trimmed;
+}
+
+function extractAdminSigInput(body: Record<string, unknown>): string {
+  if (typeof body.adminSig !== "string") {
+    return "";
+  }
+  return body.adminSig.trim();
+}
+
+function readValidatedAdminSecret(deps: OrderHandlerDeps): string | null {
+  if (typeof deps.getAdminSecret !== "function") {
+    return null;
+  }
+  try {
+    const secret = deps.getAdminSecret();
+    assertValidAdminSecret(secret);
+    return secret;
+  } catch {
+    return null;
+  }
+}
+
+function tryBuildAdminPreviewLink(
+  deps: OrderHandlerDeps,
+  orderCode: string,
+): string {
+  const adminSecret = readValidatedAdminSecret(deps);
+  if (adminSecret === null) {
+    return "";
+  }
+  const sig = createAdminSignature(adminSecret, orderCode);
+  return buildAdminPreviewLink(deps.siteBaseUrl ?? "", orderCode, sig);
 }
 
 function normalizeOrderCodeInput(raw: unknown): string {
@@ -356,7 +413,13 @@ function mergeBirthdayStoryContent(
 }
 
 type AuthorizedOrderResult =
-  | { ok: true; order: OrderFullRecord; secret: string; nowMs: number }
+  | {
+      ok: true;
+      actor: "buyer" | "admin";
+      order: OrderFullRecord;
+      secret: string;
+      nowMs: number;
+    }
   | { ok: false; response: ApiResponse<never> };
 
 function recordOrderAuthFailure(
@@ -379,6 +442,7 @@ function recordOrderAuthFailure(
 function authorizeOrderAccess(
   body: Record<string, unknown>,
   deps: OrderHandlerDeps,
+  opts?: { allowAdmin?: boolean },
 ): AuthorizedOrderResult {
   const nowMs = deps.nowMs ? deps.nowMs() : Date.now();
   const orderCode = normalizeOrderCodeInput(body.orderCode);
@@ -428,6 +492,51 @@ function authorizeOrderAccess(
         "Konfigurasi keamanan server belum tersedia.",
       ),
     };
+  }
+
+  const adminSig = extractAdminSigInput(body);
+  if (adminSig.length > 0) {
+    if (!opts?.allowAdmin) {
+      return {
+        ok: false,
+        response: errorResponse(
+          "FORBIDDEN",
+          "Aksi ini hanya tersedia untuk pembeli dengan token kelola.",
+        ),
+      };
+    }
+
+    const adminSecret = readValidatedAdminSecret(deps);
+    if (adminSecret === null) {
+      return {
+        ok: false,
+        response: errorResponse(
+          "INTERNAL",
+          "Konfigurasi keamanan admin server belum tersedia.",
+        ),
+      };
+    }
+
+    if (!verifyAdminSignature(adminSecret, orderCode, adminSig)) {
+      recordOrderAuthFailure(deps.cache, orderCode, nowMs);
+      return {
+        ok: false,
+        response: errorResponse(
+          "FORBIDDEN",
+          "Tanda tangan admin tidak sesuai atau tidak valid.",
+        ),
+      };
+    }
+
+    const adminOrder = deps.repo.findOrderByCode(orderCode);
+    if (!adminOrder || adminOrder.status === "deleted") {
+      return {
+        ok: false,
+        response: errorResponse("NOT_FOUND", "Order tidak ditemukan."),
+      };
+    }
+
+    return { ok: true, actor: "admin", order: adminOrder, secret, nowMs };
   }
 
   const token = extractTokenInput(body);
@@ -488,7 +597,7 @@ function authorizeOrderAccess(
     };
   }
 
-  return { ok: true, order, secret, nowMs };
+  return { ok: true, actor: "buyer", order, secret, nowMs };
 }
 
 function isSlugTakenByAnotherOrder(
@@ -707,12 +816,14 @@ function validateAndMergeOrderPayload(input: {
   deps: OrderHandlerDeps;
   secret: string;
   strict: boolean;
+  requireBuyerContact?: boolean;
 }): OrderDraftOrSubmitValidation {
   const { body, order, gift, deps, secret, strict } = input;
+  const requireBuyerContact = input.requireBuyerContact ?? strict;
 
   const buyerNameRaw =
     body.buyerName !== undefined ? body.buyerName : order.buyerName;
-  const buyerNameRes = validateBuyerName(buyerNameRaw, strict);
+  const buyerNameRes = validateBuyerName(buyerNameRaw, requireBuyerContact);
   if (!buyerNameRes.ok) {
     return {
       ok: false,
@@ -722,7 +833,7 @@ function validateAndMergeOrderPayload(input: {
 
   const buyerWaRaw =
     body.buyerWhatsapp !== undefined ? body.buyerWhatsapp : order.buyerWhatsapp;
-  const buyerWaRes = validateBuyerWhatsapp(buyerWaRaw, strict);
+  const buyerWaRes = validateBuyerWhatsapp(buyerWaRaw, requireBuyerContact);
   if (!buyerWaRes.ok) {
     return {
       ok: false,
@@ -942,7 +1053,7 @@ export function handleCreateOrder(
     createdAt: nowIso,
     updatedAt: nowIso,
     driveFolderId: "",
-    adminPreviewLink: "",
+    adminPreviewLink: tryBuildAdminPreviewLink(deps, orderCode),
   };
 
   const gift: GiftRecord = {
@@ -981,7 +1092,7 @@ export function handleGetOrder(
   body: Record<string, unknown>,
   deps: OrderHandlerDeps,
 ): ApiResponse<GetOrderData> {
-  const auth = authorizeOrderAccess(body, deps);
+  const auth = authorizeOrderAccess(body, deps, { allowAdmin: true });
   if (!auth.ok) {
     return auth.response;
   }
@@ -1012,7 +1123,8 @@ export function handleGetOrder(
     orderCode: order.orderCode,
     templateId: order.templateId,
     status: order.status,
-    canEdit: isEditableOrderStatus(order.status),
+    canEdit: auth.actor === "admin" || isEditableOrderStatus(order.status),
+    accessMode: auth.actor,
     buyerName: order.buyerName,
     buyerWhatsapp: order.buyerWhatsapp,
     priceIdr: order.priceIdr,
@@ -1044,13 +1156,13 @@ export function handleSaveOrder(
   body: Record<string, unknown>,
   deps: OrderHandlerDeps,
 ): ApiResponse<SaveOrderData> {
-  const auth = authorizeOrderAccess(body, deps);
+  const auth = authorizeOrderAccess(body, deps, { allowAdmin: true });
   if (!auth.ok) {
     return auth.response;
   }
 
   const { order, secret, nowMs } = auth;
-  if (!isEditableOrderStatus(order.status)) {
+  if (auth.actor !== "admin" && !isEditableOrderStatus(order.status)) {
     return errorResponse(
       "FORBIDDEN",
       "Order dengan status saat ini tidak dapat diubah.",
@@ -1081,7 +1193,11 @@ export function handleSaveOrder(
     return errorResponse("NOT_FOUND", "Data gift untuk order ini tidak ditemukan.");
   }
 
-  const strict = order.status === "awaiting_payment";
+  const strict =
+    auth.actor === "admin"
+      ? ADMIN_STRICT_EDIT_STATUSES.has(order.status)
+      : order.status === "awaiting_payment";
+  const requireBuyerContact = auth.actor === "admin" ? false : strict;
   const validated = validateAndMergeOrderPayload({
     body,
     order,
@@ -1089,6 +1205,7 @@ export function handleSaveOrder(
     deps,
     secret,
     strict,
+    requireBuyerContact,
   });
   if (!validated.ok) {
     return validated.response;
@@ -1132,6 +1249,16 @@ export function handleSaveOrder(
       }
     }
     throw err;
+  }
+
+  if (auth.actor === "admin") {
+    deps.repo.appendAuditEntry?.({
+      timestamp: nowIso,
+      adminEmail: "admin-link",
+      action: "ADMIN_EDIT_ORDER",
+      orderCode: order.orderCode,
+      detail: `status=${order.status}`,
+    });
   }
 
   return okResponse<SaveOrderData>({
@@ -1204,6 +1331,8 @@ export function handleSubmitOrder(
     nextDraftExpiresAt = new Date(nowMs + draftDays * DAY_MS).toISOString();
   }
 
+  const adminPreviewLink = tryBuildAdminPreviewLink(deps, order.orderCode);
+
   try {
     deps.repo.updateOrderAndGift({
       orderCode: order.orderCode,
@@ -1215,6 +1344,7 @@ export function handleSubmitOrder(
         draftExpiresAt: nextDraftExpiresAt,
         rejectReason: "",
         updatedAt: nowIso,
+        ...(adminPreviewLink.length > 0 ? { adminPreviewLink } : {}),
       },
       giftPatch: {
         customSlug: validated.customSlug,
@@ -1264,13 +1394,13 @@ export function handleUploadPhoto(
   body: Record<string, unknown>,
   deps: OrderHandlerDeps,
 ): ApiResponse<UploadPhotoData> {
-  const auth = authorizeOrderAccess(body, deps);
+  const auth = authorizeOrderAccess(body, deps, { allowAdmin: true });
   if (!auth.ok) {
     return auth.response;
   }
 
   const { order, nowMs } = auth;
-  if (!isEditableOrderStatus(order.status)) {
+  if (auth.actor !== "admin" && !isEditableOrderStatus(order.status)) {
     return errorResponse(
       "FORBIDDEN",
       "Foto hanya dapat diunggah selama order masih bisa diedit.",
@@ -1340,7 +1470,10 @@ export function handleUploadPhoto(
       );
     }
     deps.repo.addAssetRecord(assetRecord, {
-      allowedOrderStatuses: ["draft", "awaiting_payment", "rejected"],
+      allowedOrderStatuses:
+        auth.actor === "admin"
+          ? ADMIN_EDITABLE_ORDER_STATUSES
+          : ["draft", "awaiting_payment", "rejected"],
       maxPhotos,
     });
   } catch (err) {
@@ -1379,13 +1512,13 @@ export function handleDeletePhoto(
   body: Record<string, unknown>,
   deps: OrderHandlerDeps,
 ): ApiResponse<DeletePhotoData> {
-  const auth = authorizeOrderAccess(body, deps);
+  const auth = authorizeOrderAccess(body, deps, { allowAdmin: true });
   if (!auth.ok) {
     return auth.response;
   }
 
   const { order, nowMs } = auth;
-  if (!isEditableOrderStatus(order.status)) {
+  if (auth.actor !== "admin" && !isEditableOrderStatus(order.status)) {
     return errorResponse(
       "FORBIDDEN",
       "Foto hanya dapat dihapus selama order masih bisa diedit.",
@@ -1592,6 +1725,8 @@ export function handleUploadPaymentProof(
     createdAt: nowIso,
   };
 
+  const adminPreviewLink = tryBuildAdminPreviewLink(deps, order.orderCode);
+
   try {
     deps.repo.recordPaymentProofAndSubmitReview({
       orderCode: order.orderCode,
@@ -1599,6 +1734,7 @@ export function handleUploadPaymentProof(
       paymentProofFileId: driveResult.driveFileId,
       paidAt: nowIso,
       updatedAt: nowIso,
+      ...(adminPreviewLink.length > 0 ? { adminPreviewLink } : {}),
     });
   } catch (err) {
     try {
@@ -1690,7 +1826,7 @@ export function handleGetPreview(
   body: Record<string, unknown>,
   deps: OrderHandlerDeps,
 ): ApiResponse<PreviewOrderData> {
-  const auth = authorizeOrderAccess(body, deps);
+  const auth = authorizeOrderAccess(body, deps, { allowAdmin: true });
   if (!auth.ok) {
     return auth.response;
   }
@@ -1715,6 +1851,7 @@ export function handleGetPreview(
     orderCode: order.orderCode,
     templateId: order.templateId,
     status: order.status,
+    accessMode: auth.actor,
     theme,
     content,
     photoUrls,
@@ -1752,17 +1889,31 @@ export function handleCheckSlugAvailability(
   let verifiedExcludeOrderCode: string | null = null;
   const rawExclude = normalizeOrderCodeInput(body.excludeOrderCode);
   if (rawExclude.length > 0 && isValidOrderCode(rawExclude)) {
-    const token = extractTokenInput(body);
-    const secret = readValidatedHmacSecret(deps);
-    if (token.length > 0 && secret !== null) {
-      const excludeOrder = deps.repo.findOrderByCode(rawExclude);
+    const adminSig = extractAdminSigInput(body);
+    if (adminSig.length > 0) {
+      const adminSecret = readValidatedAdminSecret(deps);
       if (
-        excludeOrder &&
-        excludeOrder.status !== "deleted" &&
-        excludeOrder.manageTokenHash.trim().length > 0 &&
-        verifyManageToken(secret, token, excludeOrder.manageTokenHash)
+        adminSecret !== null &&
+        verifyAdminSignature(adminSecret, rawExclude, adminSig)
       ) {
-        verifiedExcludeOrderCode = excludeOrder.orderCode;
+        const excludeOrder = deps.repo.findOrderByCode(rawExclude);
+        if (excludeOrder && excludeOrder.status !== "deleted") {
+          verifiedExcludeOrderCode = excludeOrder.orderCode;
+        }
+      }
+    } else {
+      const token = extractTokenInput(body);
+      const secret = readValidatedHmacSecret(deps);
+      if (token.length > 0 && secret !== null) {
+        const excludeOrder = deps.repo.findOrderByCode(rawExclude);
+        if (
+          excludeOrder &&
+          excludeOrder.status !== "deleted" &&
+          excludeOrder.manageTokenHash.trim().length > 0 &&
+          verifyManageToken(secret, token, excludeOrder.manageTokenHash)
+        ) {
+          verifiedExcludeOrderCode = excludeOrder.orderCode;
+        }
       }
     }
   }

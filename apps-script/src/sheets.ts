@@ -3,6 +3,7 @@ import { generateRandomToken, isValidOrderCode } from "./core/codes";
 import type { BirthdayStoryGiftContent } from "./core/gift-validation";
 import type {
   AssetFullRecord,
+  AuditEntry,
   GiftRecord,
   MusicTrackRecord,
   OrderFullRecord,
@@ -17,7 +18,7 @@ import {
   sanitizeCellForSheet,
   shouldSeedDefaultRows,
 } from "./core/schema";
-import { hashGiftPassword } from "./core/tokens";
+import { buildDriveFileLink, hashGiftPassword } from "./core/tokens";
 import { createDriveOrderStore } from "./drive";
 
 export interface SheetSetupItem {
@@ -62,12 +63,44 @@ export interface CleanupLiveTestOrdersReport {
 
 const TEMPLATES_COL_COUNT = 6;
 const ORDERS_COL_COUNT = 18;
+const ORDERS_PAYMENT_PROOF_COL = 8;
 const GIFTS_COL_COUNT = 14;
 const ASSETS_COL_COUNT = 7;
 const MUSIC_COL_COUNT = 9;
 const SETTINGS_COL_COUNT = 2;
+const AUDIT_COL_COUNT = 5;
 
 const DEMO_DURATION_MS = 365 * 24 * 60 * 60 * 1000;
+
+function applyPaymentProofRichTextLink(
+  ordersSheet: GoogleAppsScript.Spreadsheet.Sheet,
+  rowIndex: number,
+  paymentProofFileId: string,
+): void {
+  const trimmedId = paymentProofFileId.trim();
+  if (trimmedId.length === 0) {
+    return;
+  }
+  const linkUrl = buildDriveFileLink(trimmedId);
+  if (linkUrl.length === 0) {
+    return;
+  }
+  if (
+    typeof SpreadsheetApp === "undefined" ||
+    typeof SpreadsheetApp.newRichTextValue !== "function"
+  ) {
+    return;
+  }
+  const cellRange = ordersSheet.getRange(rowIndex, ORDERS_PAYMENT_PROOF_COL);
+  if (typeof cellRange.setRichTextValue !== "function") {
+    return;
+  }
+  const richText = SpreadsheetApp.newRichTextValue()
+    .setText(trimmedId)
+    .setLinkUrl(linkUrl)
+    .build();
+  cellRange.setRichTextValue(richText);
+}
 
 function cellToString(cell: unknown): string {
   if (cell === null || cell === undefined) {
@@ -804,6 +837,16 @@ export function createSheetsRepository(): OrderRepository {
           ordersSheet
             .getRange(orderRowIndex, 1, 1, ORDERS_COL_COUNT)
             .setValues([nextOrderRow]);
+          const nextProofId = cellToString(
+            nextOrderRow[ORDERS_PAYMENT_PROOF_COL - 1],
+          );
+          if (nextProofId.length > 0) {
+            applyPaymentProofRichTextLink(
+              ordersSheet,
+              orderRowIndex,
+              nextProofId,
+            );
+          }
         }
         if (giftsSheet && giftRowIndex >= 2 && nextGiftRow) {
           giftsSheet
@@ -951,6 +994,7 @@ export function createSheetsRepository(): OrderRepository {
       paymentProofFileId: string;
       paidAt: string;
       updatedAt: string;
+      adminPreviewLink?: string;
     }): void {
       const targetCode = input.orderCode.trim().toUpperCase();
       if (targetCode.length === 0) {
@@ -985,6 +1029,10 @@ export function createSheetsRepository(): OrderRepository {
               paymentProofFileId: input.paymentProofFileId,
               paidAt: input.paidAt,
               updatedAt: input.updatedAt,
+              ...(input.adminPreviewLink !== undefined &&
+              input.adminPreviewLink.length > 0
+                ? { adminPreviewLink: input.adminPreviewLink }
+                : {}),
             };
             nextOrderRow = orderFullRecordToRow(next);
             break;
@@ -1003,6 +1051,29 @@ export function createSheetsRepository(): OrderRepository {
         ordersSheet
           .getRange(orderRowIndex, 1, 1, ORDERS_COL_COUNT)
           .setValues([nextOrderRow]);
+        applyPaymentProofRichTextLink(
+          ordersSheet,
+          orderRowIndex,
+          input.paymentProofFileId,
+        );
+      });
+    },
+
+    appendAuditEntry(entry: AuditEntry): void {
+      withScriptLock(10_000, () => {
+        const auditSheet = getRequiredSheet(resolveSpreadsheet(), "Audit");
+        const nextRow = Math.max(1, auditSheet.getLastRow()) + 1;
+        auditSheet
+          .getRange(nextRow, 1, 1, AUDIT_COL_COUNT)
+          .setValues([
+            [
+              entry.timestamp,
+              sanitizeCellForSheet(entry.adminEmail),
+              sanitizeCellForSheet(entry.action),
+              entry.orderCode,
+              sanitizeCellForSheet(entry.detail),
+            ],
+          ]);
       });
     },
 

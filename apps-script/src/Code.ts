@@ -1,4 +1,9 @@
-import { gasRandomBytes, getHmacSecret } from "./auth";
+import {
+  gasRandomBytes,
+  getAdminSecret,
+  getHmacSecret,
+  getOptionalSiteUrl,
+} from "./auth";
 import { errorResponse, okResponse, parseJsonBody } from "./core/envelope";
 import {
   handleGetGift,
@@ -95,6 +100,8 @@ function createOrderHandlerDeps(): OrderHandlerDeps {
     drive: createDriveOrderStore(),
     cache: createGasCacheStore(),
     getHmacSecret,
+    getAdminSecret,
+    siteBaseUrl: getOptionalSiteUrl(),
     randomBytes: gasRandomBytes,
     turnstile: createTurnstileVerifier(),
   };

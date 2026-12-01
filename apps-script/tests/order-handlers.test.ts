@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type {
   AssetFullRecord,
+  AuditEntry,
   GiftRecord,
   MusicTrackRecord,
   OrderFullRecord,
@@ -24,9 +25,15 @@ import {
   type TurnstileVerifier,
 } from "../src/core/order-handlers";
 import type { CacheStore } from "../src/core/ratelimit";
-import { hashGiftPassword, hashManageToken, verifyManageToken } from "../src/core/tokens";
+import {
+  createAdminSignature,
+  hashGiftPassword,
+  hashManageToken,
+  verifyManageToken,
+} from "../src/core/tokens";
 
 const TEST_SECRET = "rahasia-uji-temu-waktu-fase-2-min-32-char";
+const TEST_ADMIN_SECRET = "rahasia-admin-temu-waktu-fase-3-min-32-char";
 const BASE_NOW_MS = 1_795_000_000_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const B64_ALPHABET =
@@ -232,6 +239,8 @@ function makeOrderFixture(opts?: {
   templates?: TemplateRecord[];
   settings?: Record<string, string>;
   hmacSecret?: string | Error;
+  adminSecret?: string | Error | null;
+  siteBaseUrl?: string;
   turnstile?: TurnstileVerifier;
   randomBytes?: (length: number) => Uint8Array;
   initialNowMs?: number;
@@ -244,6 +253,7 @@ function makeOrderFixture(opts?: {
   const orders: OrderFullRecord[] = [...demo.orders, ...(opts?.orders ?? [])];
   const gifts: GiftRecord[] = [...demo.gifts, ...(opts?.gifts ?? [])];
   const assets: AssetFullRecord[] = [...(opts?.assets ?? [])];
+  const audits: AuditEntry[] = [];
   const templates: TemplateRecord[] = opts?.templates ?? [
     {
       id: "birthday-story",
@@ -405,7 +415,13 @@ function makeOrderFixture(opts?: {
         targetOrder.paymentProofFileId = input.paymentProofFileId;
         targetOrder.paidAt = input.paidAt;
         targetOrder.updatedAt = input.updatedAt;
+        if (input.adminPreviewLink !== undefined && input.adminPreviewLink.length > 0) {
+          targetOrder.adminPreviewLink = input.adminPreviewLink;
+        }
       }
+    }),
+    appendAuditEntry: vi.fn((entry) => {
+      audits.push({ ...entry });
     }),
   };
 
@@ -419,6 +435,17 @@ function makeOrderFixture(opts?: {
       }
       return opts?.hmacSecret ?? TEST_SECRET;
     },
+    ...(opts?.adminSecret !== undefined && opts.adminSecret !== null
+      ? {
+          getAdminSecret: () => {
+            if (opts.adminSecret instanceof Error) {
+              throw opts.adminSecret;
+            }
+            return opts.adminSecret as string;
+          },
+        }
+      : {}),
+    ...(opts?.siteBaseUrl !== undefined ? { siteBaseUrl: opts.siteBaseUrl } : {}),
     randomBytes: opts?.randomBytes ?? createDeterministicRandomBytes(),
     turnstile: opts?.turnstile,
     nowMs: () => nowMs,
@@ -431,6 +458,7 @@ function makeOrderFixture(opts?: {
     orders,
     gifts,
     assets,
+    audits,
     advanceMs(deltaMs: number) {
       nowMs += deltaMs;
     },
@@ -2239,5 +2267,424 @@ describe("Security Hardening [MED-1] (Task 0 Fase 3)", () => {
       expect(limited.error.code).toBe("RATE_LIMITED");
     }
     expect(fixture.repo.updateOrderAndGift).not.toHaveBeenCalled();
+  });
+});
+
+describe("Admin Signature (?a=) & adminPreviewLink (Task 2 Fase 3)", () => {
+  it("createOrder mengisi Orders.adminPreviewLink (/preview/... dan full URL) tanpa membocorkan ADMIN_SECRET/adminSig ke respons pembeli, dan submitOrder/uploadPaymentProof ikut memperbaruinya", () => {
+    // 1. Tanpa siteBaseUrl -> relative /preview/TW-...?a=<sig>
+    const relFixture = makeOrderFixture({ adminSecret: TEST_ADMIN_SECRET });
+    const relRes = handleCreateOrder({ templateId: "birthday-story" }, relFixture.deps);
+    expect(relRes.ok).toBe(true);
+    if (!relRes.ok) return;
+
+    const relOrder = relFixture.orders.find((o) => o.orderCode === relRes.data.orderCode)!;
+    const expectedSig = createAdminSignature(TEST_ADMIN_SECRET, relRes.data.orderCode);
+    expect(relOrder.adminPreviewLink).toBe(`/preview/${relRes.data.orderCode}?a=${expectedSig}`);
+
+    const serializedRel = JSON.stringify(relRes.data);
+    expect(serializedRel).not.toContain(TEST_ADMIN_SECRET);
+    expect(serializedRel).not.toContain(expectedSig);
+    expect(serializedRel).not.toContain("adminPreviewLink");
+    expect(serializedRel).not.toContain("adminSig");
+
+    // 2. Dengan siteBaseUrl ber-trailing slash -> full URL
+    const fullFixture = makeOrderFixture({
+      adminSecret: TEST_ADMIN_SECRET,
+      siteBaseUrl: "https://hadiah.example.com/",
+    });
+    const fullRes = handleCreateOrder({ templateId: "birthday-story" }, fullFixture.deps);
+    expect(fullRes.ok).toBe(true);
+    if (!fullRes.ok) return;
+
+    const fullOrder = fullFixture.orders.find((o) => o.orderCode === fullRes.data.orderCode)!;
+    const fullSig = createAdminSignature(TEST_ADMIN_SECRET, fullRes.data.orderCode);
+    expect(fullOrder.adminPreviewLink).toBe(
+      `https://hadiah.example.com/preview/${fullRes.data.orderCode}?a=${fullSig}`,
+    );
+
+    // 3. Jika order awal dibuat sebelum ADMIN_SECRET/SITE_URL ada, submitOrder & uploadPaymentProof mengisinya
+    const lateFixture = makeOrderFixture();
+    const lateCreated = createOrderForTest(lateFixture);
+    const lateOrder = lateFixture.orders.find((o) => o.orderCode === lateCreated.orderCode)!;
+    expect(lateOrder.adminPreviewLink).toBe("");
+
+    lateFixture.deps.getAdminSecret = () => TEST_ADMIN_SECRET;
+    lateFixture.deps.siteBaseUrl = "https://hadiah.example.com";
+
+    const submitted = handleSubmitOrder(
+      {
+        orderCode: lateCreated.orderCode,
+        token: lateCreated.manageToken,
+        buyerName: "Dina",
+        buyerWhatsapp: "081234567890",
+        acceptedTerms: true,
+        content: makeCompleteContent(),
+      },
+      lateFixture.deps,
+    );
+    expect(submitted.ok).toBe(true);
+    const lateSig = createAdminSignature(TEST_ADMIN_SECRET, lateCreated.orderCode);
+    expect(lateOrder.adminPreviewLink).toBe(
+      `https://hadiah.example.com/preview/${lateCreated.orderCode}?a=${lateSig}`,
+    );
+
+    // Reset lalu cek uploadPaymentProof
+    lateOrder.adminPreviewLink = "";
+    const proof = handleUploadPaymentProof(
+      {
+        orderCode: lateCreated.orderCode,
+        token: lateCreated.manageToken,
+        filename: "bukti.png",
+        mime: "image/png",
+        dataBase64: VALID_PNG_BASE64,
+      },
+      lateFixture.deps,
+    );
+    expect(proof.ok).toBe(true);
+    expect(lateOrder.adminPreviewLink).toBe(
+      `https://hadiah.example.com/preview/${lateCreated.orderCode}?a=${lateSig}`,
+    );
+  });
+
+  it("getPreview dengan adminSig valid berhasil pada in_review, active, expired, dan draf lewat draftExpiresAt dengan accessMode: 'admin'", () => {
+    const fixture = makeOrderFixture({ adminSecret: TEST_ADMIN_SECRET });
+    const created = createOrderForTest(fixture);
+    const order = fixture.orders.find((o) => o.orderCode === created.orderCode)!;
+    const adminSig = createAdminSignature(TEST_ADMIN_SECRET, created.orderCode);
+
+    // Buyer mode -> accessMode: "buyer"
+    const buyerPreview = handleGetPreview(
+      { orderCode: created.orderCode, token: created.manageToken },
+      fixture.deps,
+    );
+    expect(buyerPreview.ok).toBe(true);
+    if (buyerPreview.ok) {
+      expect(buyerPreview.data.accessMode).toBe("buyer");
+    }
+
+    // Draf lewat masa berlaku (draftExpiresAt) -> tetap diizinkan untuk admin
+    fixture.advanceMs(10 * DAY_MS);
+    const expiredDraftPreview = handleGetPreview(
+      { orderCode: created.orderCode, adminSig },
+      fixture.deps,
+    );
+    expect(expiredDraftPreview.ok).toBe(true);
+    if (expiredDraftPreview.ok) {
+      expect(expiredDraftPreview.data.accessMode).toBe("admin");
+    }
+
+    // Status in_review, active, expired -> tetap diizinkan untuk admin & tidak menambah viewCount
+    for (const status of ["in_review", "active", "expired"] as const) {
+      order.status = status;
+      const res = handleGetPreview(
+        { orderCode: created.orderCode, adminSig },
+        fixture.deps,
+      );
+      expect(res.ok).toBe(true);
+      if (res.ok) {
+        expect(res.data.status).toBe(status);
+        expect(res.data.accessMode).toBe("admin");
+      }
+    }
+    expect(fixture.repo.incrementGiftViewCount).not.toHaveBeenCalled();
+  });
+
+  it("getPreview & getOrder menolak adminSig salah (FORBIDDEN), menghitung order_auth_fail, dan tidak fallback ke token pembeli", () => {
+    const fixture = makeOrderFixture({ adminSecret: TEST_ADMIN_SECRET });
+    const created = createOrderForTest(fixture);
+    const validSig = createAdminSignature(TEST_ADMIN_SECRET, created.orderCode);
+
+    // Bahkan jika token pembeli valid ikut dikirim, adminSig salah tetap FORBIDDEN (tidak fallback)
+    const badWithBuyerToken = handleGetOrder(
+      { orderCode: created.orderCode, adminSig: "sig-palsu", token: created.manageToken },
+      fixture.deps,
+    );
+    expect(badWithBuyerToken.ok).toBe(false);
+    if (!badWithBuyerToken.ok) {
+      expect(badWithBuyerToken.error.code).toBe("FORBIDDEN");
+    }
+
+    // 14 kegagalan lagi (total 15) campuran getPreview & getOrder
+    for (let i = 0; i < 7; i += 1) {
+      const p = handleGetPreview(
+        { orderCode: created.orderCode, adminSig: `salah-${i}` },
+        fixture.deps,
+      );
+      expect(p.ok).toBe(false);
+      if (!p.ok) expect(p.error.code).toBe("FORBIDDEN");
+
+      const g = handleGetOrder(
+        { orderCode: created.orderCode, adminSig: `salah-g-${i}` },
+        fixture.deps,
+      );
+      expect(g.ok).toBe(false);
+      if (!g.ok) expect(g.error.code).toBe("FORBIDDEN");
+    }
+
+    // Percobaan ke-16 dengan adminSig VALID -> RATE_LIMITED
+    const rateLimited = handleGetPreview(
+      { orderCode: created.orderCode, adminSig: validSig },
+      fixture.deps,
+    );
+    expect(rateLimited.ok).toBe(false);
+    if (!rateLimited.ok) {
+      expect(rateLimited.error.code).toBe("RATE_LIMITED");
+    }
+  });
+
+  it("getPreview & getOrder fail-closed (INTERNAL) saat adminSig dikirim tetapi ADMIN_SECRET belum disetel atau tidak valid", () => {
+    const missingFixture = makeOrderFixture(); // getAdminSecret tidak tersedia
+    const created = createOrderForTest(missingFixture);
+
+    for (const actionFn of [handleGetPreview, handleGetOrder]) {
+      const res = actionFn(
+        {
+          orderCode: created.orderCode,
+          adminSig: "apa-saja",
+          token: created.manageToken, // tidak boleh fallback ke buyer
+        },
+        missingFixture.deps,
+      );
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.error.code).toBe("INTERNAL");
+      }
+    }
+
+    const shortFixture = makeOrderFixture({ adminSecret: "pendek" });
+    const created2 = createOrderForTest(shortFixture);
+    const shortRes = handleGetOrder(
+      { orderCode: created2.orderCode, adminSig: "apa-saja" },
+      shortFixture.deps,
+    );
+    expect(shortRes.ok).toBe(false);
+    if (!shortRes.ok) {
+      expect(shortRes.error.code).toBe("INTERNAL");
+    }
+  });
+
+  it("getOrder dengan adminSig pada in_review & active mengembalikan canEdit: true & accessMode: 'admin', sedangkan ?t= tetap canEdit: false & accessMode: 'buyer'", () => {
+    const fixture = makeOrderFixture({ adminSecret: TEST_ADMIN_SECRET });
+    const created = createOrderForTest(fixture);
+    const order = fixture.orders.find((o) => o.orderCode === created.orderCode)!;
+    const adminSig = createAdminSignature(TEST_ADMIN_SECRET, created.orderCode);
+
+    for (const status of ["in_review", "active"] as const) {
+      order.status = status;
+
+      const buyerRes = handleGetOrder(
+        { orderCode: created.orderCode, token: created.manageToken },
+        fixture.deps,
+      );
+      expect(buyerRes.ok).toBe(true);
+      if (buyerRes.ok) {
+        expect(buyerRes.data.canEdit).toBe(false);
+        expect(buyerRes.data.accessMode).toBe("buyer");
+      }
+
+      const adminRes = handleGetOrder(
+        { orderCode: created.orderCode, adminSig },
+        fixture.deps,
+      );
+      expect(adminRes.ok).toBe(true);
+      if (adminRes.ok) {
+        expect(adminRes.data.canEdit).toBe(true);
+        expect(adminRes.data.accessMode).toBe("admin");
+      }
+    }
+
+    // Order deleted tetap NOT_FOUND untuk admin
+    order.status = "deleted";
+    const deletedRes = handleGetOrder(
+      { orderCode: created.orderCode, adminSig },
+      fixture.deps,
+    );
+    expect(deletedRes.ok).toBe(false);
+    if (!deletedRes.ok) {
+      expect(deletedRes.error.code).toBe("NOT_FOUND");
+    }
+  });
+
+  it("saveOrder, uploadPhoto, deletePhoto dengan adminSig berhasil pada in_review & active, dan saveOrder admin menulis Audit ADMIN_EDIT_ORDER", () => {
+    const fixture = makeOrderFixture({ adminSecret: TEST_ADMIN_SECRET });
+    const created = createOrderForTest(fixture);
+    const order = fixture.orders.find((o) => o.orderCode === created.orderCode)!;
+    const adminSig = createAdminSignature(TEST_ADMIN_SECRET, created.orderCode);
+
+    order.status = "in_review";
+
+    // Upload photo pada in_review sebagai admin
+    const up = handleUploadPhoto(
+      {
+        orderCode: created.orderCode,
+        adminSig,
+        filename: "admin-photo.jpg",
+        mime: "image/jpeg",
+        dataBase64: VALID_JPEG_BASE64,
+      },
+      fixture.deps,
+    );
+    expect(up.ok).toBe(true);
+    if (!up.ok) return;
+
+    // saveOrder pada in_review memvalidasi content & theme secara strict, tetapi mengizinkan buyerName/buyerWhatsapp kosong
+    const incompleteSave = handleSaveOrder(
+      {
+        orderCode: created.orderCode,
+        adminSig,
+        content: { recipient: { name: "" } },
+      },
+      fixture.deps,
+    );
+    expect(incompleteSave.ok).toBe(false);
+    if (!incompleteSave.ok) {
+      expect(incompleteSave.error.code).toBe("INVALID_INPUT");
+    }
+
+    // Namun jika buyerWhatsapp diisi format salah, tetap ditolak
+    const badWaSave = handleSaveOrder(
+      {
+        orderCode: created.orderCode,
+        adminSig,
+        buyerWhatsapp: "bukan-nomor",
+        content: makeCompleteContent(),
+      },
+      fixture.deps,
+    );
+    expect(badWaSave.ok).toBe(false);
+    if (!badWaSave.ok) {
+      expect(badWaSave.error.code).toBe("INVALID_INPUT");
+    }
+
+    // saveOrder lengkap dengan buyerName & buyerWhatsapp kosong berhasil (internal test order) & menulis Audit
+    const validAdminSave = handleSaveOrder(
+      {
+        orderCode: created.orderCode,
+        adminSig,
+        buyerName: "",
+        buyerWhatsapp: "",
+        theme: { presetId: "midnight-gold", motion: "cinematic" },
+        content: makeCompleteContent({
+          photos: [{ assetId: up.data.asset.assetId, caption: "Kenangan" }],
+        }),
+      },
+      fixture.deps,
+    );
+    expect(validAdminSave.ok).toBe(true);
+    expect(fixture.audits).toHaveLength(1);
+    expect(fixture.audits[0]).toMatchObject({
+      adminEmail: "admin-link",
+      action: "ADMIN_EDIT_ORDER",
+      orderCode: created.orderCode,
+    });
+
+    // Status active -> saveOrder & deletePhoto sebagai admin tetap berhasil & menulis Audit lagi
+    order.status = "active";
+    const activeSave = handleSaveOrder(
+      {
+        orderCode: created.orderCode,
+        adminSig,
+        content: makeCompleteContent({
+          recipient: { name: "Dina Baru", nickname: "Dina" },
+          photos: [{ assetId: up.data.asset.assetId, caption: "Diubah admin" }],
+        }),
+      },
+      fixture.deps,
+    );
+    expect(activeSave.ok).toBe(true);
+    expect(fixture.audits).toHaveLength(2);
+
+    const del = handleDeletePhoto(
+      {
+        orderCode: created.orderCode,
+        adminSig,
+        assetId: up.data.asset.assetId,
+      },
+      fixture.deps,
+    );
+    expect(del.ok).toBe(true);
+  });
+
+  it("submitOrder dan uploadPaymentProof menolak adminSig dengan FORBIDDEN", () => {
+    const fixture = makeOrderFixture({ adminSecret: TEST_ADMIN_SECRET });
+    const created = createOrderForTest(fixture);
+    const order = fixture.orders.find((o) => o.orderCode === created.orderCode)!;
+    const adminSig = createAdminSignature(TEST_ADMIN_SECRET, created.orderCode);
+
+    const submitDenied = handleSubmitOrder(
+      {
+        orderCode: created.orderCode,
+        adminSig,
+        token: created.manageToken,
+        buyerName: "Dina",
+        buyerWhatsapp: "081234567890",
+        acceptedTerms: true,
+        content: makeCompleteContent(),
+      },
+      fixture.deps,
+    );
+    expect(submitDenied.ok).toBe(false);
+    if (!submitDenied.ok) {
+      expect(submitDenied.error.code).toBe("FORBIDDEN");
+    }
+
+    order.status = "awaiting_payment";
+    const proofDenied = handleUploadPaymentProof(
+      {
+        orderCode: created.orderCode,
+        adminSig,
+        token: created.manageToken,
+        filename: "bukti.png",
+        mime: "image/png",
+        dataBase64: VALID_PNG_BASE64,
+      },
+      fixture.deps,
+    );
+    expect(proofDenied.ok).toBe(false);
+    if (!proofDenied.ok) {
+      expect(proofDenied.error.code).toBe("FORBIDDEN");
+    }
+  });
+
+  it("checkSlugAvailability mendukung adminSig untuk excludeOrderCode", () => {
+    const fixture = makeOrderFixture({ adminSecret: TEST_ADMIN_SECRET });
+    const created = createOrderForTest(fixture);
+    const adminSig = createAdminSignature(TEST_ADMIN_SECRET, created.orderCode);
+
+    handleSaveOrder(
+      {
+        orderCode: created.orderCode,
+        token: created.manageToken,
+        customSlug: "slug-milik-dina",
+      },
+      fixture.deps,
+    );
+
+    const wrongAdmin = handleCheckSlugAvailability(
+      {
+        slug: "slug-milik-dina",
+        excludeOrderCode: created.orderCode,
+        adminSig: "sig-palsu",
+      },
+      fixture.deps,
+    );
+    expect(wrongAdmin).toEqual({
+      ok: true,
+      data: { available: false, slug: "slug-milik-dina" },
+    });
+
+    const validAdmin = handleCheckSlugAvailability(
+      {
+        slug: "slug-milik-dina",
+        excludeOrderCode: created.orderCode,
+        adminSig,
+      },
+      fixture.deps,
+    );
+    expect(validAdmin).toEqual({
+      ok: true,
+      data: { available: true, slug: "slug-milik-dina" },
+    });
   });
 });
