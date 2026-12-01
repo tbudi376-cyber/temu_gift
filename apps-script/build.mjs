@@ -21,6 +21,7 @@ await build({
       "function doPost(e) { return __TemuWaktuApp.doPost(e); }",
       "function setupDatabase() { return __TemuWaktuApp.setupDatabase(); }",
       "function seedDemoBirthdayStoryGifts() { return __TemuWaktuApp.seedDemoBirthdayStoryGifts(); }",
+      "function cleanupLiveTestOrders(orderCodes) { return __TemuWaktuApp.cleanupLiveTestOrders(orderCodes); }",
     ].join("\n"),
   },
 });

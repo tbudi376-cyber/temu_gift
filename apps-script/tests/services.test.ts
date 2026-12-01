@@ -2030,4 +2030,225 @@ describe("Integrasi Layanan Apps Script (Fase 1 & Fase 2)", () => {
       expect(allowed.data.orderCode).toMatch(/^TW-/);
     });
   });
+
+  describe("sheets.ts & Code.ts — cleanupLiveTestOrders (editor-only)", () => {
+    it("menolak kode demo (TW-DEMO0001, TW-DEMO0002) dan kode tidak valid ke skipped tanpa menyentuh baris demo atau Drive", async () => {
+      const sheets = createEmptyDbSheets();
+      sheets.Settings.rows.push(["price_idr", "35000"]);
+      const driveRemoveCalls: string[] = [];
+
+      setupGasGlobals({
+        sheets,
+        scriptProperties: { HMAC_SECRET: VALID_SECRET },
+        driveRemoveHandler: (fileId) => {
+          driveRemoveCalls.push(fileId);
+        },
+      });
+
+      const { seedDemoBirthdayStoryGifts, cleanupLiveTestOrders } = await import(
+        "../src/sheets"
+      );
+      seedDemoBirthdayStoryGifts();
+
+      const ordersBefore = sheets.Orders.rows.map((r) => [...r]);
+      const giftsBefore = sheets.Gifts.rows.map((r) => [...r]);
+
+      const report = cleanupLiveTestOrders([
+        "TW-DEMO0001",
+        "tw-demo0002",
+        "INVALID",
+        "TW-00000001",
+        "",
+      ]);
+
+      expect(report.ok).toBe(true);
+      expect(report.cleaned).toEqual([]);
+      expect(report.skipped).toEqual([
+        "TW-DEMO0001",
+        "TW-DEMO0002",
+        "INVALID",
+        "TW-00000001",
+        "",
+      ]);
+      expect(report.deletedDriveIds).toEqual([]);
+      expect(report.deletedRows).toEqual({ assets: 0, gifts: 0, orders: 0 });
+      expect(sheets.Orders.rows).toEqual(ordersBefore);
+      expect(sheets.Gifts.rows).toEqual(giftsBefore);
+      expect(sheets.Orders.deleteRowCalls).toEqual([]);
+      expect(sheets.Gifts.deleteRowCalls).toEqual([]);
+      expect(sheets.Assets.deleteRowCalls).toEqual([]);
+      expect(driveRemoveCalls).toEqual([]);
+    });
+
+    it("menghapus permanen aset Drive (foto, bukti bayar, folder order) lalu menghapus baris Assets, Gifts, dan Orders dari bawah ke atas dalam LockService", async () => {
+      const sheets = createEmptyDbSheets();
+      sheets.Settings.rows.push(["price_idr", "35000"]);
+      const removedIds: string[] = [];
+
+      const { lockObj } = setupGasGlobals({
+        sheets,
+        scriptProperties: { HMAC_SECRET: VALID_SECRET },
+        driveRemoveHandler: (fileId) => {
+          if (fileId === "file-already-gone") {
+            throw new Error(`File not found: ${fileId}`);
+          }
+          removedIds.push(fileId);
+        },
+      });
+
+      const { seedDemoBirthdayStoryGifts } = await import("../src/sheets");
+      seedDemoBirthdayStoryGifts();
+      lockObj.tryLock.mockClear();
+      lockObj.releaseLock.mockClear();
+
+      const makeOrderRow = (
+        orderCode: string,
+        proofFileId: string,
+        folderId: string,
+        publicId: string,
+      ) => [
+        orderCode,
+        "birthday-story",
+        "in_review",
+        "hash",
+        "Pemesan Uji",
+        "6281234567890",
+        35000,
+        proofFileId,
+        "2026-12-01T00:00:00.000Z",
+        "",
+        "",
+        "2026-12-01T00:00:00.000Z",
+        "",
+        "2026-12-01T00:00:00.000Z",
+        "2026-12-01T00:00:00.000Z",
+        publicId,
+        folderId,
+        "",
+      ];
+
+      const makeGiftRow = (publicId: string, orderCode: string, slug: string) => [
+        publicId,
+        orderCode,
+        slug,
+        "{}",
+        "{}",
+        "",
+        "",
+        "",
+        "",
+        "",
+        false,
+        0,
+        "",
+        "",
+      ];
+
+      // Interleaved rows: demo + 2 test orders + 1 unrelated valid order
+      sheets.Orders.rows.push(
+        makeOrderRow("TW-ABCD2345", "proof-file-1", "folder-order-1", "abcd23456789"),
+        makeOrderRow("TW-KEEP9999", "proof-file-keep", "folder-order-keep", "keep99999999"),
+        makeOrderRow("TW-EFGH6789", "file-already-gone", "folder-order-2", "efgh67892345"),
+      );
+
+      sheets.Gifts.rows.push(
+        makeGiftRow("abcd23456789", "TW-ABCD2345", "uji-satu"),
+        makeGiftRow("keep99999999", "TW-KEEP9999", "order-disimpan"),
+        makeGiftRow("efgh67892345", "TW-EFGH6789", "uji-dua"),
+      );
+
+      sheets.Assets.rows.push(
+        ["ast_1", "TW-ABCD2345", "photo", "photo-file-1", "image/jpeg", 1024, "2026-12-01T00:00:00.000Z"],
+        ["ast_keep", "TW-KEEP9999", "photo", "photo-file-keep", "image/jpeg", 1024, "2026-12-01T00:00:00.000Z"],
+        ["ast_2", "TW-ABCD2345", "photo", "photo-file-2", "image/png", 2048, "2026-12-01T00:00:00.000Z"],
+        ["ast_3", "TW-ABCD2345", "payment_proof", "proof-file-1", "image/png", 512, "2026-12-01T00:00:00.000Z"],
+        ["ast_4", "TW-EFGH6789", "photo", "photo-file-3", "image/jpeg", 1500, "2026-12-01T00:00:00.000Z"],
+      );
+
+      const { cleanupLiveTestOrders, doPost } = await import("../src/Code");
+
+      // Pastikan TIDAK diekspos di doPost
+      const postRes = JSON.parse(
+        doPost({
+          postData: {
+            contents: JSON.stringify({
+              action: "cleanupLiveTestOrders",
+              orderCodes: ["TW-ABCD2345"],
+            }),
+          },
+        } as GoogleAppsScript.Events.DoPost).getContent(),
+      );
+      expect(postRes.ok).toBe(false);
+      expect(postRes.error.code).toBe("INVALID_INPUT");
+
+      const report = cleanupLiveTestOrders([
+        "TW-DEMO0001",
+        "tw-abcd2345",
+        "TW-EFGH6789",
+        "TW-ZZZZ2222",
+        "bad-code",
+      ]);
+
+      expect(lockObj.tryLock).toHaveBeenCalledWith(15_000);
+      expect(lockObj.releaseLock).toHaveBeenCalledTimes(1);
+
+      expect(report.ok).toBe(true);
+      expect(report.cleaned).toEqual(["TW-ABCD2345", "TW-EFGH6789"]);
+      expect(report.skipped).toEqual(["TW-DEMO0001", "bad-code"]);
+      expect(report.notFound).toEqual(["TW-ZZZZ2222"]);
+      expect(report.deletedRows).toEqual({
+        assets: 4,
+        gifts: 2,
+        orders: 2,
+      });
+
+      // File Assets + payment_proof dihapus sebelum folder, dan proof-file-1 tidak duplikat
+      expect(removedIds).toEqual([
+        "photo-file-1",
+        "photo-file-2",
+        "proof-file-1",
+        "photo-file-3",
+        "folder-order-1",
+        "folder-order-2",
+      ]);
+      expect(removedIds).not.toContain("photo-file-keep");
+      expect(removedIds).not.toContain("proof-file-keep");
+      expect(removedIds).not.toContain("folder-order-keep");
+
+      // deleteRow dipanggil dari bawah ke atas (descending)
+      expect(sheets.Assets.deleteRowCalls).toEqual([6, 5, 4, 2]);
+      expect(sheets.Gifts.deleteRowCalls).toEqual([6, 4]);
+      expect(sheets.Orders.deleteRowCalls).toEqual([6, 4]);
+
+      // Baris demo & TW-KEEP9999 tetap utuh
+      expect(sheets.Orders.rows.map((r) => r[0])).toEqual([
+        "order_code",
+        "TW-DEMO0001",
+        "TW-DEMO0002",
+        "TW-KEEP9999",
+      ]);
+      expect(sheets.Gifts.rows.map((r) => r[1])).toEqual([
+        "order_code",
+        "TW-DEMO0001",
+        "TW-DEMO0002",
+        "TW-KEEP9999",
+      ]);
+      expect(sheets.Assets.rows.map((r) => r[0])).toEqual([
+        "asset_id",
+        "ast_keep",
+      ]);
+    });
+
+    it("cleanupLiveTestOrders melempar SERVER_BUSY saat LockService.tryLock gagal", async () => {
+      const sheets = createEmptyDbSheets();
+      setupGasGlobals({
+        sheets,
+        scriptProperties: { HMAC_SECRET: VALID_SECRET },
+        lockAcquired: false,
+      });
+
+      const { cleanupLiveTestOrders } = await import("../src/sheets");
+      expect(() => cleanupLiveTestOrders(["TW-ABCD2345"])).toThrow(/SERVER_BUSY/);
+    });
+  });
 });

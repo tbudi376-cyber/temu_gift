@@ -22,6 +22,7 @@ import {
 import type { CacheStore } from "./core/ratelimit";
 import { createDriveOrderStore } from "./drive";
 import {
+  cleanupLiveTestOrders,
   createSheetsRepository,
   seedDemoBirthdayStoryGifts,
   setupDatabase,
@@ -192,4 +193,4 @@ export function doPost(
   }
 }
 
-export { setupDatabase, seedDemoBirthdayStoryGifts };
+export { setupDatabase, seedDemoBirthdayStoryGifts, cleanupLiveTestOrders };

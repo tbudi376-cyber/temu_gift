@@ -1,5 +1,5 @@
 import { gasRandomBytes, getHmacSecret } from "./auth";
-import { generateRandomToken } from "./core/codes";
+import { generateRandomToken, isValidOrderCode } from "./core/codes";
 import type { BirthdayStoryGiftContent } from "./core/gift-validation";
 import type {
   AssetFullRecord,
@@ -18,6 +18,7 @@ import {
   shouldSeedDefaultRows,
 } from "./core/schema";
 import { hashGiftPassword } from "./core/tokens";
+import { createDriveOrderStore } from "./drive";
 
 export interface SheetSetupItem {
   name: string;
@@ -42,6 +43,20 @@ export interface SeedDemoGiftsReport {
   ordersAdded: number;
   giftsAdded: number;
   skipped: string[];
+  timestamp: string;
+}
+
+export interface CleanupLiveTestOrdersReport {
+  ok: true;
+  cleaned: string[];
+  skipped: string[];
+  notFound: string[];
+  deletedDriveIds: string[];
+  deletedRows: {
+    assets: number;
+    gifts: number;
+    orders: number;
+  };
   timestamp: string;
 }
 
@@ -1291,6 +1306,190 @@ export function seedDemoBirthdayStoryGifts(): SeedDemoGiftsReport {
       ordersAdded: ordersToAppend.length,
       giftsAdded: giftsToAppend.length,
       skipped,
+      timestamp: nowIso,
+    };
+    Logger.log(JSON.stringify(report, null, 2));
+    return report;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+const DEMO_ORDER_CODES = new Set(["TW-DEMO0001", "TW-DEMO0002"]);
+
+function deleteSheetRowsBottomUp(
+  sheet: GoogleAppsScript.Spreadsheet.Sheet | null,
+  rowNumbers: number[],
+): number {
+  if (!sheet || rowNumbers.length === 0) {
+    return 0;
+  }
+  for (let i = rowNumbers.length - 1; i >= 0; i -= 1) {
+    sheet.deleteRow(rowNumbers[i]);
+  }
+  return rowNumbers.length;
+}
+
+/**
+ * Helper editor-only (TIDAK diekspos di doPost) untuk membersihkan order uji live
+ * beserta aset Drive (foto, bukti bayar, folder order) dan baris Assets/Gifts/Orders.
+ * Menolak kode demo (TW-DEMO0001, TW-DEMO0002) dan kode order tidak valid.
+ */
+export function cleanupLiveTestOrders(
+  orderCodes: string[],
+): CleanupLiveTestOrdersReport {
+  const skipped: string[] = [];
+  const validTargets: string[] = [];
+  const validTargetSet = new Set<string>();
+
+  if (Array.isArray(orderCodes)) {
+    for (const raw of orderCodes) {
+      const trimmed = typeof raw === "string" ? raw.trim() : String(raw ?? "");
+      const normalized = trimmed.toUpperCase();
+      if (DEMO_ORDER_CODES.has(normalized)) {
+        skipped.push(normalized);
+        continue;
+      }
+      if (!isValidOrderCode(normalized)) {
+        skipped.push(trimmed);
+        continue;
+      }
+      if (!validTargetSet.has(normalized)) {
+        validTargetSet.add(normalized);
+        validTargets.push(normalized);
+      }
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+
+  if (validTargets.length === 0) {
+    const emptyReport: CleanupLiveTestOrdersReport = {
+      ok: true,
+      cleaned: [],
+      skipped,
+      notFound: [],
+      deletedDriveIds: [],
+      deletedRows: { assets: 0, gifts: 0, orders: 0 },
+      timestamp: nowIso,
+    };
+    Logger.log(JSON.stringify(emptyReport, null, 2));
+    return emptyReport;
+  }
+
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(15_000)) {
+    throw new Error(
+      "SERVER_BUSY: Gagal memperoleh LockService saat menjalankan cleanupLiveTestOrders().",
+    );
+  }
+
+  try {
+    const ss = getSpreadsheet();
+    const assetsSheet = ss.getSheetByName("Assets");
+    const giftsSheet = ss.getSheetByName("Gifts");
+    const ordersSheet = ss.getSheetByName("Orders");
+
+    const assetRowNumbers: number[] = [];
+    const giftRowNumbers: number[] = [];
+    const orderRowNumbers: number[] = [];
+    const matchedCodes = new Set<string>();
+    const driveFileIds = new Set<string>();
+    const driveFolderIds = new Set<string>();
+
+    if (assetsSheet && assetsSheet.getLastRow() > 1) {
+      const rows = assetsSheet
+        .getRange(2, 1, assetsSheet.getLastRow() - 1, ASSETS_COL_COUNT)
+        .getValues();
+      for (let i = 0; i < rows.length; i += 1) {
+        const rowOrderCode = cellToString(rows[i][1]).toUpperCase();
+        if (!validTargetSet.has(rowOrderCode)) {
+          continue;
+        }
+        matchedCodes.add(rowOrderCode);
+        assetRowNumbers.push(i + 2);
+        const driveFileId = cellToString(rows[i][3]);
+        if (driveFileId.length > 0) {
+          driveFileIds.add(driveFileId);
+        }
+      }
+    }
+
+    if (giftsSheet && giftsSheet.getLastRow() > 1) {
+      const rows = giftsSheet
+        .getRange(2, 1, giftsSheet.getLastRow() - 1, GIFTS_COL_COUNT)
+        .getValues();
+      for (let i = 0; i < rows.length; i += 1) {
+        const rowOrderCode = cellToString(rows[i][1]).toUpperCase();
+        if (!validTargetSet.has(rowOrderCode)) {
+          continue;
+        }
+        matchedCodes.add(rowOrderCode);
+        giftRowNumbers.push(i + 2);
+      }
+    }
+
+    if (ordersSheet && ordersSheet.getLastRow() > 1) {
+      const rows = ordersSheet
+        .getRange(2, 1, ordersSheet.getLastRow() - 1, ORDERS_COL_COUNT)
+        .getValues();
+      for (let i = 0; i < rows.length; i += 1) {
+        const rowOrderCode = cellToString(rows[i][0]).toUpperCase();
+        if (!validTargetSet.has(rowOrderCode)) {
+          continue;
+        }
+        matchedCodes.add(rowOrderCode);
+        orderRowNumbers.push(i + 2);
+        const paymentProofFileId = cellToString(rows[i][7]);
+        if (paymentProofFileId.length > 0) {
+          driveFileIds.add(paymentProofFileId);
+        }
+        const driveFolderId = cellToString(rows[i][16]);
+        if (driveFolderId.length > 0) {
+          driveFolderIds.add(driveFolderId);
+        }
+      }
+    }
+
+    const driveStore = createDriveOrderStore();
+    const deletedDriveIds: string[] = [];
+    for (const fileId of driveFileIds) {
+      driveStore.removeFilePermanently(fileId);
+      deletedDriveIds.push(fileId);
+    }
+    for (const folderId of driveFolderIds) {
+      if (driveFileIds.has(folderId)) {
+        continue;
+      }
+      driveStore.removeFilePermanently(folderId);
+      deletedDriveIds.push(folderId);
+    }
+
+    const deletedAssets = deleteSheetRowsBottomUp(assetsSheet, assetRowNumbers);
+    const deletedGifts = deleteSheetRowsBottomUp(giftsSheet, giftRowNumbers);
+    const deletedOrders = deleteSheetRowsBottomUp(ordersSheet, orderRowNumbers);
+
+    const cleaned: string[] = [];
+    const notFound: string[] = [];
+    for (const code of validTargets) {
+      if (matchedCodes.has(code)) {
+        cleaned.push(code);
+      } else {
+        notFound.push(code);
+      }
+    }
+
+    const report: CleanupLiveTestOrdersReport = {
+      ok: true,
+      cleaned,
+      skipped,
+      notFound,
+      deletedDriveIds,
+      deletedRows: {
+        assets: deletedAssets,
+        gifts: deletedGifts,
+        orders: deletedOrders,
+      },
       timestamp: nowIso,
     };
     Logger.log(JSON.stringify(report, null, 2));
