@@ -16,7 +16,10 @@ import {
   resolveOrderCodeFromSheetSelection,
   toggleSuspendOrder,
 } from "./core/admin-actions";
-import { installOrCheckDailyCronTrigger } from "./cron";
+import {
+  installOrCheckDailyCronTrigger,
+  runDriveReconciliationCheck,
+} from "./cron";
 import { createDriveOrderStore } from "./drive";
 import { createSheetsRepository } from "./sheets";
 
@@ -113,6 +116,10 @@ export function onOpen(): void {
     .addItem(
       "Pasang/Periksa Trigger Cron Harian",
       "adminInstallOrCheckDailyCronTrigger",
+    )
+    .addItem(
+      "Rekonsiliasi File Drive Yatim",
+      "adminRunDriveReconciliationCheck",
     )
     .addToUi();
 }
@@ -328,4 +335,24 @@ export function adminInstallOrCheckDailyCronTrigger(): void {
   }
 
   ui.alert("Trigger Cron Harian", message, ui.ButtonSet.OK);
+}
+
+export function adminRunDriveReconciliationCheck(): void {
+  const ui = SpreadsheetApp.getUi();
+  const report = runDriveReconciliationCheck();
+  const lines = [
+    "Mode: Dry-run (pemeriksaan saja, tidak ada file atau folder yang dihapus).",
+    `Total objek Drive dipindai: ${report.totalScanned}`,
+    `Tereferensi oleh order non-deleted: ${report.referencedCount}`,
+    `File yatim ditemukan: ${report.orphanFileCount}`,
+    `Folder yatim ditemukan: ${report.orphanFolderCount}`,
+  ];
+  if (report.orphanFileCount > 0 || report.orphanFolderCount > 0) {
+    lines.push(
+      "Jalankan cleanupOrphanDriveFiles() dari editor Apps Script untuk membersihkan objek yatim.",
+    );
+  } else {
+    lines.push("Tidak ada file atau folder yatim yang ditemukan.");
+  }
+  ui.alert("Rekonsiliasi File Drive Yatim", lines.join("\n"), ui.ButtonSet.OK);
 }

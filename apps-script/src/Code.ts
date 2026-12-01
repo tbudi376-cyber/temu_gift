@@ -5,6 +5,7 @@ import {
   adminInstallOrCheckDailyCronTrigger,
   adminPermanentlyDeleteSelectedOrder,
   adminRejectSelectedOrder,
+  adminRunDriveReconciliationCheck,
   adminToggleSuspendSelectedOrder,
   onOpen,
 } from "./admin";
@@ -36,8 +37,10 @@ import {
 } from "./core/order-handlers";
 import type { CacheStore } from "./core/ratelimit";
 import {
+  cleanupOrphanDriveFiles,
   installOrCheckDailyCronTrigger,
   runDailyMaintenance,
+  runDriveReconciliationCheck,
 } from "./cron";
 import { createDriveOrderStore } from "./drive";
 import {
@@ -237,6 +240,9 @@ export {
   adminPermanentlyDeleteSelectedOrder,
   adminCreateTestOrder,
   adminInstallOrCheckDailyCronTrigger,
+  adminRunDriveReconciliationCheck,
   runDailyMaintenance,
   installOrCheckDailyCronTrigger,
+  runDriveReconciliationCheck,
+  cleanupOrphanDriveFiles,
 };

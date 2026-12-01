@@ -116,6 +116,7 @@ interface MockDriveFileState {
   bytes: number[];
   sharingHistory: Array<{ access: string; permission: string }>;
   removed: boolean;
+  trashed?: boolean;
 }
 
 interface MockDriveFolderState {
@@ -253,6 +254,7 @@ function setupGasGlobals(opts?: {
     return {
       getId: () => state.id,
       getName: () => state.name,
+      isTrashed: () => Boolean(state.trashed),
       setSharing: vi.fn((access: string, permission: string) => {
         state.sharingHistory.push({ access, permission });
       }),
@@ -264,6 +266,22 @@ function setupGasGlobals(opts?: {
       getName: () => state.name,
       getId: () => state.id,
       isTrashed: () => state.trashed,
+      getFolders: vi.fn(() => {
+        const list = Array.from(state.folders.values());
+        let idx = 0;
+        return {
+          hasNext: () => idx < list.length,
+          next: () => wrapDriveFolder(list[idx++]),
+        };
+      }),
+      getFiles: vi.fn(() => {
+        const list = state.files.filter((f) => !f.removed);
+        let idx = 0;
+        return {
+          hasNext: () => idx < list.length,
+          next: () => wrapDriveFile(list[idx++]),
+        };
+      }),
       getFoldersByName: vi.fn((childName: string) => {
         const found = state.folders.get(childName);
         let consumed = false;
@@ -851,6 +869,97 @@ describe("Integrasi Layanan Apps Script (Fase 1 & Fase 2)", () => {
       const createdRoot = driveMod.getOrCreateRootFolder();
       expect(createdRoot.getId()).toBe("root-created");
       expect(createFolderSpy).toHaveBeenCalledWith("Temu Waktu Gift");
+    });
+
+    it("listDriveInventoryForReconciliation memindai orders/ dan payment-proofs/ secara read-only tanpa createFolder, melewati isTrashed(), dan tidak pernah mengembalikan folder inti", async () => {
+      // 1. Bila root belum ada dan DRIVE_ROOT_FOLDER_ID kosong -> kembalikan [] tanpa memanggil createFolder
+      const emptyEnv = setupGasGlobals({ scriptProperties: {} });
+      const driveModEmpty = await import("../src/drive");
+      expect(driveModEmpty.listDriveInventoryForReconciliation()).toEqual([]);
+      expect(emptyEnv.rootFolderState.folders.size).toBe(0);
+      expect((DriveApp.createFolder as ReturnType<typeof vi.fn>)).not.toHaveBeenCalled();
+
+      // 2. Root ada via DRIVE_ROOT_FOLDER_ID, berisi orders/ & payment-proofs/ dengan item aktif & item trashed
+      vi.resetModules();
+      const env = setupGasGlobals({
+        scriptProperties: { DRIVE_ROOT_FOLDER_ID: "mock-root-folder" },
+      });
+      const createFolderSpy = vi.spyOn(DriveApp, "createFolder");
+
+      const rootFolder = DriveApp.getFolderById("mock-root-folder");
+      const ordersFolder = rootFolder.createFolder("orders");
+      const proofsFolder = rootFolder.createFolder("payment-proofs");
+
+      const activeOrderFolder = ordersFolder.createFolder("TW-ACTV1234");
+      const activePhotoBlob = Utilities.newBlob([1, 2, 3], "image/jpeg", "foto-aktif.jpg");
+      const activePhoto = activeOrderFolder.createFile(activePhotoBlob);
+      const trashedPhotoBlob = Utilities.newBlob([4, 5, 6], "image/jpeg", "foto-sampah.jpg");
+      const trashedPhoto = activeOrderFolder.createFile(trashedPhotoBlob);
+      const trashedPhotoState = env.fileById.get(trashedPhoto.getId());
+      if (trashedPhotoState) {
+        trashedPhotoState.trashed = true;
+      }
+
+      const trashedOrderFolder = ordersFolder.createFolder("TW-TRSH9999");
+      const trashedOrderFolderState = env.folderById.get(trashedOrderFolder.getId());
+      if (trashedOrderFolderState) {
+        trashedOrderFolderState.trashed = true;
+      }
+      const insideTrashedFolderBlob = Utilities.newBlob([7, 8], "image/jpeg", "dalam-sampah.jpg");
+      trashedOrderFolder.createFile(insideTrashedFolderBlob);
+
+      const proofActiveBlob = Utilities.newBlob([9, 10], "image/png", "bukti-aktif.png");
+      const proofActive = proofsFolder.createFile(proofActiveBlob);
+      const proofTrashedBlob = Utilities.newBlob([11, 12], "image/png", "bukti-sampah.png");
+      const proofTrashed = proofsFolder.createFile(proofTrashedBlob);
+      const proofTrashedState = env.fileById.get(proofTrashed.getId());
+      if (proofTrashedState) {
+        proofTrashedState.trashed = true;
+      }
+
+      createFolderSpy.mockClear();
+      const rootCreateFolderSpy = vi.fn(() => {
+        throw new Error("createFolder tidak boleh dipanggil saat rekonsiliasi");
+      });
+      // Pastikan listDriveInventoryForReconciliation tidak memanggil createFolder di root maupun subfolder
+      const driveMod = await import("../src/drive");
+      const rootCreateBefore = (env.rootFolder.createFolder as ReturnType<typeof vi.fn>).mock.calls.length;
+      const inventory = driveMod.listDriveInventoryForReconciliation();
+      const rootCreateAfter = (env.rootFolder.createFolder as ReturnType<typeof vi.fn>).mock.calls.length;
+      expect(rootCreateAfter).toBe(rootCreateBefore);
+      expect(createFolderSpy).not.toHaveBeenCalled();
+      expect(rootCreateFolderSpy).not.toHaveBeenCalled();
+
+      expect(inventory).toEqual([
+        {
+          driveFileId: activeOrderFolder.getId(),
+          name: "TW-ACTV1234",
+          area: "order_folder",
+          orderCodeHint: "TW-ACTV1234",
+        },
+        {
+          driveFileId: activePhoto.getId(),
+          name: "foto-aktif.jpg",
+          area: "order_photo",
+          orderCodeHint: "TW-ACTV1234",
+        },
+        {
+          driveFileId: proofActive.getId(),
+          name: "bukti-aktif.png",
+          area: "payment_proof",
+        },
+      ]);
+
+      // Tidak boleh pernah menyertakan folder inti root, orders, atau payment-proofs
+      const emittedIds = new Set(inventory.map((item) => item.driveFileId));
+      expect(emittedIds.has(env.rootFolderState.id)).toBe(false);
+      expect(emittedIds.has(ordersFolder.getId())).toBe(false);
+      expect(emittedIds.has(proofsFolder.getId())).toBe(false);
+
+      const protectedIds = driveMod.getProtectedDriveFolderIds();
+      expect(protectedIds).toContain(env.rootFolderState.id);
+      expect(protectedIds).toContain(ordersFolder.getId());
+      expect(protectedIds).toContain(proofsFolder.getId());
     });
   });
 
@@ -3072,6 +3181,7 @@ describe("Integrasi Layanan Apps Script (Fase 1 & Fase 2)", () => {
         { caption: "Hapus permanen order terpilih", functionName: "adminPermanentlyDeleteSelectedOrder" },
         { caption: "Buat kode pengujian", functionName: "adminCreateTestOrder" },
         { caption: "Pasang/Periksa Trigger Cron Harian", functionName: "adminInstallOrCheckDailyCronTrigger" },
+        { caption: "Rekonsiliasi File Drive Yatim", functionName: "adminRunDriveReconciliationCheck" },
       ]);
     });
 
@@ -3739,6 +3849,112 @@ describe("Integrasi Layanan Apps Script (Fase 1 & Fase 2)", () => {
       expect(second.expiredDeleted).toBe(0);
       expect(removedIds).toHaveLength(1);
       expect(sheets.Audit.rows).toHaveLength(3);
+    });
+
+    it("runDriveReconciliationCheck, adminRunDriveReconciliationCheck, dan cleanupOrphanDriveFiles menjaga folder inti dan membersihkan objek yatim", async () => {
+      const sheets = createEmptyDbSheets();
+      const removedIds: string[] = [];
+      const env = setupGasGlobals({
+        sheets,
+        scriptProperties: { DRIVE_ROOT_FOLDER_ID: "mock-root-folder" },
+        activeUserEmail: "owner@temuwaktu.id",
+        driveRemoveHandler: (fileId) => {
+          removedIds.push(fileId);
+        },
+      });
+
+      const rootFolder = DriveApp.getFolderById("mock-root-folder");
+      const ordersFolder = rootFolder.createFolder("orders");
+      const proofsFolder = rootFolder.createFolder("payment-proofs");
+
+      // Order aktif beserta foto dan bukti bayar valid
+      const keepFolder = ordersFolder.createFolder("TW-KEEP1111");
+      const keepPhoto = keepFolder.createFile(Utilities.newBlob([1, 2], "image/jpeg", "keep.jpg"));
+      const keepProof = proofsFolder.createFile(Utilities.newBlob([3, 4], "image/png", "proof-keep.png"));
+
+      // Objek yatim: folder + foto + bukti bayar tanpa order non-deleted
+      const orphanFolder = ordersFolder.createFolder("TW-ORPH9999");
+      const orphanPhoto = orphanFolder.createFile(Utilities.newBlob([5, 6], "image/jpeg", "orphan.jpg"));
+      const orphanProof = proofsFolder.createFile(Utilities.newBlob([7, 8], "image/png", "proof-orphan.png"));
+
+      // Folder inti terproteksi yang tidak sengaja ada di dalam orders/ tidak boleh pernah disentuh/dihapus
+      const nestedProtectedFolder = ordersFolder.createFolder("payment-proofs");
+
+      sheets.Orders.rows.push([
+        "TW-KEEP1111",
+        "birthday-story",
+        "active",
+        "hash-k",
+        "Buyer Keep",
+        "628111",
+        35000,
+        keepProof.getId(),
+        "2026-12-01T00:00:00.000Z",
+        "",
+        "",
+        "2026-12-01T00:00:00.000Z",
+        "",
+        "2026-12-01T00:00:00.000Z",
+        "2026-12-01T00:00:00.000Z",
+        "pidkeep11111",
+        keepFolder.getId(),
+        "",
+      ]);
+      sheets.Assets.rows.push([
+        "ast_keep_1",
+        "TW-KEEP1111",
+        "photo",
+        keepPhoto.getId(),
+        "image/jpeg",
+        1024,
+        "2026-12-01T00:00:00.000Z",
+      ]);
+
+      const {
+        runDriveReconciliationCheck,
+        adminRunDriveReconciliationCheck,
+        cleanupOrphanDriveFiles,
+      } = await import("../src/Code");
+
+      // 1. Dry-run check tidak menghapus Drive & menulis Audit RECONCILE_DRIVE_DRY_RUN
+      const dryReport = runDriveReconciliationCheck();
+      expect(dryReport.ok).toBe(true);
+      expect(dryReport.dryRun).toBe(true);
+      expect(dryReport.orphanFileCount).toBe(2);
+      expect(dryReport.orphanFolderCount).toBe(1);
+      expect(removedIds).toEqual([]);
+      expect(sheets.Audit.rows).toHaveLength(2);
+      expect(sheets.Audit.rows[1][2]).toBe("RECONCILE_DRIVE_DRY_RUN");
+
+      // 2. Menu admin wrapper memanggil dry-run dan menampilkan ui.alert Bahasa Indonesia
+      adminRunDriveReconciliationCheck();
+      expect(removedIds).toEqual([]);
+      expect(env.alertCalls.length).toBeGreaterThanOrEqual(1);
+      const alertText = env.alertCalls[env.alertCalls.length - 1].join("\n");
+      expect(alertText).toContain("File yatim ditemukan: 2");
+      expect(alertText).toContain("Folder yatim ditemukan: 1");
+
+      // 3. Cleanup menghapus file yatim dulu lalu folder yatim, tidak menyentuh folder inti maupun order aktif
+      const cleanupReport = cleanupOrphanDriveFiles();
+      expect(cleanupReport.ok).toBe(true);
+      expect(cleanupReport.dryRun).toBe(false);
+      expect(cleanupReport.deletedFileCount).toBe(2);
+      expect(cleanupReport.deletedFolderCount).toBe(1);
+      expect(removedIds).toEqual([
+        orphanPhoto.getId(),
+        orphanProof.getId(),
+        orphanFolder.getId(),
+      ]);
+      expect(removedIds).not.toContain(env.rootFolderState.id);
+      expect(removedIds).not.toContain(ordersFolder.getId());
+      expect(removedIds).not.toContain(proofsFolder.getId());
+      expect(removedIds).not.toContain(nestedProtectedFolder.getId());
+      expect(removedIds).not.toContain(keepFolder.getId());
+      expect(removedIds).not.toContain(keepPhoto.getId());
+      expect(removedIds).not.toContain(keepProof.getId());
+      expect(sheets.Audit.rows[sheets.Audit.rows.length - 1][2]).toBe(
+        "RECONCILE_DRIVE_CLEANUP",
+      );
     });
   });
 });

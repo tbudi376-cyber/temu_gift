@@ -5,10 +5,189 @@ import type {
   SavePaymentProofInput,
   SavePaymentProofResult,
 } from "./core/order-handlers";
+import {
+  type DriveInventoryEntry,
+  PROTECTED_ROOT_FOLDER_NAMES,
+} from "./core/reconcile";
 
 const ROOT_FOLDER_NAME = "Temu Waktu Gift";
 const ORDERS_FOLDER_NAME = "orders";
 const PAYMENT_PROOFS_FOLDER_NAME = "payment-proofs";
+
+function isDriveItemTrashed(item: { isTrashed?: () => boolean }): boolean {
+  return typeof item.isTrashed === "function" && item.isTrashed();
+}
+
+function readConfiguredRootFolderId(): string {
+  return (
+    PropertiesService.getScriptProperties().getProperty(
+      "DRIVE_ROOT_FOLDER_ID",
+    ) ?? ""
+  ).trim();
+}
+
+function findExistingRootFolder(): GoogleAppsScript.Drive.Folder | null {
+  const configuredId = readConfiguredRootFolderId();
+  if (configuredId) {
+    try {
+      const folder = DriveApp.getFolderById(configuredId);
+      if (!isDriveItemTrashed(folder)) {
+        return folder;
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
+  const existing = DriveApp.getFoldersByName(ROOT_FOLDER_NAME);
+  while (existing.hasNext()) {
+    const candidate = existing.next();
+    if (!isDriveItemTrashed(candidate)) {
+      return candidate;
+    }
+  }
+
+  return null;
+}
+
+function findExistingChildFolder(
+  parent: GoogleAppsScript.Drive.Folder,
+  name: string,
+): GoogleAppsScript.Drive.Folder | null {
+  const existing = parent.getFoldersByName(name);
+  while (existing.hasNext()) {
+    const candidate = existing.next();
+    if (!isDriveItemTrashed(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+/**
+ * Mengembalikan daftar ID folder inti Drive (`Temu Waktu Gift`, `orders`, `payment-proofs`)
+ * secara read-only tanpa pernah membuat folder baru.
+ */
+export function getProtectedDriveFolderIds(): string[] {
+  const ids = new Set<string>();
+  const configuredId = readConfiguredRootFolderId();
+  if (configuredId) {
+    ids.add(configuredId);
+  }
+
+  const root = findExistingRootFolder();
+  if (!root) {
+    return Array.from(ids);
+  }
+
+  ids.add(root.getId());
+  const ordersFolder = findExistingChildFolder(root, ORDERS_FOLDER_NAME);
+  if (ordersFolder) {
+    ids.add(ordersFolder.getId());
+  }
+  const proofsFolder = findExistingChildFolder(
+    root,
+    PAYMENT_PROOFS_FOLDER_NAME,
+  );
+  if (proofsFolder) {
+    ids.add(proofsFolder.getId());
+  }
+
+  return Array.from(ids);
+}
+
+/**
+ * Memindai isi subfolder `orders/<orderCode>/*` dan `payment-proofs/*` secara read-only
+ * (tanpa memanggil `createFolder`, melewati item `isTrashed()`, dan tidak pernah mengembalikan folder inti).
+ */
+export function listDriveInventoryForReconciliation(): DriveInventoryEntry[] {
+  const root = findExistingRootFolder();
+  if (!root) {
+    return [];
+  }
+
+  const protectedIds = new Set<string>([root.getId()]);
+  const configuredId = readConfiguredRootFolderId();
+  if (configuredId) {
+    protectedIds.add(configuredId);
+  }
+
+  const entries: DriveInventoryEntry[] = [];
+
+  const ordersFolder = findExistingChildFolder(root, ORDERS_FOLDER_NAME);
+  if (ordersFolder) {
+    protectedIds.add(ordersFolder.getId());
+    const orderFoldersIter = ordersFolder.getFolders();
+    while (orderFoldersIter.hasNext()) {
+      const orderFolder = orderFoldersIter.next();
+      if (isDriveItemTrashed(orderFolder)) {
+        continue;
+      }
+
+      const folderId = orderFolder.getId();
+      const folderName = orderFolder.getName();
+      if (
+        protectedIds.has(folderId) ||
+        PROTECTED_ROOT_FOLDER_NAMES.has(folderName.trim().toLowerCase())
+      ) {
+        continue;
+      }
+
+      const orderCodeHint = folderName.trim().toUpperCase();
+      entries.push({
+        driveFileId: folderId,
+        name: folderName,
+        area: "order_folder",
+        orderCodeHint,
+      });
+
+      const photoFilesIter = orderFolder.getFiles();
+      while (photoFilesIter.hasNext()) {
+        const file = photoFilesIter.next();
+        if (isDriveItemTrashed(file)) {
+          continue;
+        }
+        const fileId = file.getId();
+        if (protectedIds.has(fileId)) {
+          continue;
+        }
+        entries.push({
+          driveFileId: fileId,
+          name: file.getName(),
+          area: "order_photo",
+          orderCodeHint,
+        });
+      }
+    }
+  }
+
+  const proofsFolder = findExistingChildFolder(
+    root,
+    PAYMENT_PROOFS_FOLDER_NAME,
+  );
+  if (proofsFolder) {
+    protectedIds.add(proofsFolder.getId());
+    const proofFilesIter = proofsFolder.getFiles();
+    while (proofFilesIter.hasNext()) {
+      const file = proofFilesIter.next();
+      if (isDriveItemTrashed(file)) {
+        continue;
+      }
+      const fileId = file.getId();
+      if (protectedIds.has(fileId)) {
+        continue;
+      }
+      entries.push({
+        driveFileId: fileId,
+        name: file.getName(),
+        area: "payment_proof",
+      });
+    }
+  }
+
+  return entries;
+}
 
 export function getOrCreateRootFolder(): GoogleAppsScript.Drive.Folder {
   const configuredId = (

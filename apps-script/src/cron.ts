@@ -2,7 +2,15 @@ import {
   type CronMaintenanceReport,
   runDailyMaintenanceCore,
 } from "./core/cron-logic";
-import { createDriveOrderStore } from "./drive";
+import {
+  type ReconcileDriveReport,
+  reconcileOrphanDriveFilesCore,
+} from "./core/reconcile";
+import {
+  createDriveOrderStore,
+  getProtectedDriveFolderIds,
+  listDriveInventoryForReconciliation,
+} from "./drive";
 import { createSheetsRepository } from "./sheets";
 
 const DAILY_CRON_HANDLER = "runDailyMaintenance";
@@ -71,4 +79,70 @@ export function installOrCheckDailyCronTrigger(): DailyCronTriggerInstallResult 
     handler: DAILY_CRON_HANDLER,
     hour: DAILY_CRON_HOUR,
   };
+}
+
+function readOptionalReconcileActor(): string {
+  try {
+    if (
+      typeof Session !== "undefined" &&
+      typeof Session.getActiveUser === "function"
+    ) {
+      const email = Session.getActiveUser().getEmail().trim();
+      if (email.length > 0) {
+        return email;
+      }
+    }
+  } catch {
+    // Abaikan bila Session tidak tersedia pada eksekusi trigger/non-interaktif.
+  }
+  return "system-reconcile";
+}
+
+/**
+ * Menjalankan pemeriksaan rekonsiliasi file & folder Drive yatim dalam mode dry-run (tidak menghapus Drive).
+ * Aman dipanggil dari menu Google Sheet maupun editor Apps Script; menulis ringkasan `RECONCILE_DRIVE_DRY_RUN` ke `Audit`.
+ */
+export function runDriveReconciliationCheck(): ReconcileDriveReport {
+  const report = reconcileOrphanDriveFilesCore(
+    {
+      repo: createSheetsRepository(),
+      drive: createDriveOrderStore(),
+      listDriveInventory: listDriveInventoryForReconciliation,
+      protectedFolderIds: getProtectedDriveFolderIds(),
+      adminEmail: readOptionalReconcileActor(),
+    },
+    { dryRun: true },
+  );
+  if (typeof Logger !== "undefined" && typeof Logger.log === "function") {
+    Logger.log(JSON.stringify(report));
+  }
+  return report;
+}
+
+/**
+ * Fungsi khusus editor Apps Script untuk menghapus permanen file lalu folder Drive yatim
+ * secara berbatch dengan batas waktu & jumlah batch, lalu menulis `RECONCILE_DRIVE_CLEANUP` ke `Audit`.
+ */
+export function cleanupOrphanDriveFiles(opts?: {
+  batchLimit?: number;
+  maxDurationMs?: number;
+}): ReconcileDriveReport {
+  const report = reconcileOrphanDriveFilesCore(
+    {
+      repo: createSheetsRepository(),
+      drive: createDriveOrderStore(),
+      listDriveInventory: listDriveInventoryForReconciliation,
+      protectedFolderIds: getProtectedDriveFolderIds(),
+      adminEmail: readOptionalReconcileActor(),
+    },
+    {
+      dryRun: false,
+      batchLimit: opts?.batchLimit,
+      maxDurationMs: opts?.maxDurationMs,
+    },
+  );
+  if (typeof Logger !== "undefined" && typeof Logger.log === "function") {
+    Logger.log(JSON.stringify(report));
+  }
+  return report;
 }

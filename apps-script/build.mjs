@@ -30,8 +30,11 @@ await build({
       "function adminPermanentlyDeleteSelectedOrder() { return __TemuWaktuApp.adminPermanentlyDeleteSelectedOrder(); }",
       "function adminCreateTestOrder() { return __TemuWaktuApp.adminCreateTestOrder(); }",
       "function adminInstallOrCheckDailyCronTrigger() { return __TemuWaktuApp.adminInstallOrCheckDailyCronTrigger(); }",
+      "function adminRunDriveReconciliationCheck() { return __TemuWaktuApp.adminRunDriveReconciliationCheck(); }",
       "function runDailyMaintenance() { return __TemuWaktuApp.runDailyMaintenance(); }",
       "function installOrCheckDailyCronTrigger() { return __TemuWaktuApp.installOrCheckDailyCronTrigger(); }",
+      "function runDriveReconciliationCheck() { return __TemuWaktuApp.runDriveReconciliationCheck(); }",
+      "function cleanupOrphanDriveFiles() { return __TemuWaktuApp.cleanupOrphanDriveFiles(); }",
     ].join("\n"),
   },
 });
