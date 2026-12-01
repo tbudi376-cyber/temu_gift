@@ -22,6 +22,13 @@ await build({
       "function setupDatabase() { return __TemuWaktuApp.setupDatabase(); }",
       "function seedDemoBirthdayStoryGifts() { return __TemuWaktuApp.seedDemoBirthdayStoryGifts(); }",
       "function cleanupLiveTestOrders(orderCodes) { return __TemuWaktuApp.cleanupLiveTestOrders(orderCodes); }",
+      "function onOpen() { return __TemuWaktuApp.onOpen(); }",
+      "function adminApproveSelectedOrder() { return __TemuWaktuApp.adminApproveSelectedOrder(); }",
+      "function adminRejectSelectedOrder() { return __TemuWaktuApp.adminRejectSelectedOrder(); }",
+      "function adminExtendSelectedOrder() { return __TemuWaktuApp.adminExtendSelectedOrder(); }",
+      "function adminToggleSuspendSelectedOrder() { return __TemuWaktuApp.adminToggleSuspendSelectedOrder(); }",
+      "function adminPermanentlyDeleteSelectedOrder() { return __TemuWaktuApp.adminPermanentlyDeleteSelectedOrder(); }",
+      "function adminCreateTestOrder() { return __TemuWaktuApp.adminCreateTestOrder(); }",
     ].join("\n"),
   },
 });

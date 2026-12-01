@@ -1,4 +1,5 @@
 import { gasRandomBytes, getHmacSecret } from "./auth";
+import type { AdminRepository } from "./core/admin-actions";
 import { generateRandomToken, isValidOrderCode } from "./core/codes";
 import type { BirthdayStoryGiftContent } from "./core/gift-validation";
 import type {
@@ -7,9 +8,9 @@ import type {
   GiftRecord,
   MusicTrackRecord,
   OrderFullRecord,
+  ReportRecord,
   TemplateRecord,
 } from "./core/handlers";
-import type { OrderRepository } from "./core/order-handlers";
 import {
   DEFAULT_SETTINGS_ROWS,
   DEFAULT_TEMPLATES_ROWS,
@@ -67,6 +68,7 @@ const ORDERS_PAYMENT_PROOF_COL = 8;
 const GIFTS_COL_COUNT = 14;
 const ASSETS_COL_COUNT = 7;
 const MUSIC_COL_COUNT = 9;
+const REPORTS_COL_COUNT = 6;
 const SETTINGS_COL_COUNT = 2;
 const AUDIT_COL_COUNT = 5;
 
@@ -310,6 +312,30 @@ function assetFullRecordToRow(
   ];
 }
 
+function rowToReportRecord(row: unknown[]): ReportRecord {
+  return {
+    reportId: cellToString(row[0]),
+    publicId: cellToString(row[1]),
+    reason: cellToString(row[2]),
+    note: cellToString(row[3]),
+    status: cellToString(row[4]),
+    createdAt: cellToString(row[5]),
+  };
+}
+
+function reportRecordToRow(
+  report: ReportRecord,
+): (string | number | boolean)[] {
+  return [
+    report.reportId,
+    report.publicId,
+    sanitizeCellForSheet(report.reason),
+    sanitizeCellForSheet(report.note),
+    sanitizeCellForSheet(report.status),
+    report.createdAt,
+  ];
+}
+
 export function getSpreadsheet(): GoogleAppsScript.Spreadsheet.Spreadsheet {
   const sheetId = (
     PropertiesService.getScriptProperties().getProperty("SHEET_ID") ?? ""
@@ -443,7 +469,7 @@ export function setupDatabase(): SetupDatabaseReport {
   }
 }
 
-export function createSheetsRepository(): OrderRepository {
+export function createSheetsRepository(): AdminRepository {
   let cachedSpreadsheet: GoogleAppsScript.Spreadsheet.Spreadsheet | null = null;
   const resolveSpreadsheet = () => {
     if (!cachedSpreadsheet) {
@@ -1059,6 +1085,59 @@ export function createSheetsRepository(): OrderRepository {
       });
     },
 
+    findAllAssetsByOrderCode(orderCode: string): AssetFullRecord[] {
+      const target = orderCode.trim().toUpperCase();
+      if (target.length === 0) {
+        return [];
+      }
+      const rows = readTabDataRows(
+        resolveSpreadsheet(),
+        "Assets",
+        ASSETS_COL_COUNT,
+      );
+      const out: AssetFullRecord[] = [];
+      for (const row of rows) {
+        const asset = rowToAssetFullRecord(row);
+        if (
+          asset.assetId.length === 0 ||
+          asset.orderCode.toUpperCase() !== target
+        ) {
+          continue;
+        }
+        out.push(asset);
+      }
+      return out;
+    },
+
+    deleteAssetsByOrderCode(orderCode: string): number {
+      const target = orderCode.trim().toUpperCase();
+      return withScriptLock(10_000, () => {
+        if (target.length === 0) {
+          return 0;
+        }
+        const assetsSheet = resolveSpreadsheet().getSheetByName("Assets");
+        if (!assetsSheet) {
+          return 0;
+        }
+        const lastRow = assetsSheet.getLastRow();
+        if (lastRow <= 1) {
+          return 0;
+        }
+        const rows = assetsSheet
+          .getRange(2, 1, lastRow - 1, ASSETS_COL_COUNT)
+          .getValues();
+        const rowNumbers: number[] = [];
+        for (let i = 0; i < rows.length; i += 1) {
+          const rowAssetId = cellToString(rows[i][0]);
+          const rowOrderCode = cellToString(rows[i][1]).toUpperCase();
+          if (rowAssetId.length > 0 && rowOrderCode === target) {
+            rowNumbers.push(i + 2);
+          }
+        }
+        return deleteSheetRowsBottomUp(assetsSheet, rowNumbers);
+      });
+    },
+
     appendAuditEntry(entry: AuditEntry): void {
       withScriptLock(10_000, () => {
         const auditSheet = getRequiredSheet(resolveSpreadsheet(), "Audit");
@@ -1070,10 +1149,119 @@ export function createSheetsRepository(): OrderRepository {
               entry.timestamp,
               sanitizeCellForSheet(entry.adminEmail),
               sanitizeCellForSheet(entry.action),
-              entry.orderCode,
+              sanitizeCellForSheet(entry.orderCode),
               sanitizeCellForSheet(entry.detail),
             ],
           ]);
+      });
+    },
+
+    listAllOrders(): OrderFullRecord[] {
+      const rows = readTabDataRows(
+        resolveSpreadsheet(),
+        "Orders",
+        ORDERS_COL_COUNT,
+      );
+      const out: OrderFullRecord[] = [];
+      for (const row of rows) {
+        const order = rowToOrderFullRecord(row);
+        if (order.orderCode.length === 0) {
+          continue;
+        }
+        out.push(order);
+      }
+      return out;
+    },
+
+    listAllGifts(): GiftRecord[] {
+      const rows = readTabDataRows(
+        resolveSpreadsheet(),
+        "Gifts",
+        GIFTS_COL_COUNT,
+      );
+      const out: GiftRecord[] = [];
+      for (const row of rows) {
+        const gift = rowToGiftRecord(row);
+        if (gift.orderCode.length === 0) {
+          continue;
+        }
+        out.push(gift);
+      }
+      return out;
+    },
+
+    listAllAssets(): AssetFullRecord[] {
+      const rows = readTabDataRows(
+        resolveSpreadsheet(),
+        "Assets",
+        ASSETS_COL_COUNT,
+      );
+      const out: AssetFullRecord[] = [];
+      for (const row of rows) {
+        const asset = rowToAssetFullRecord(row);
+        if (asset.assetId.length === 0) {
+          continue;
+        }
+        out.push(asset);
+      }
+      return out;
+    },
+
+    addReportRecord(report: ReportRecord): void {
+      withScriptLock(10_000, () => {
+        const reportsSheet = getRequiredSheet(resolveSpreadsheet(), "Reports");
+        const nextRow = Math.max(1, reportsSheet.getLastRow()) + 1;
+        reportsSheet
+          .getRange(nextRow, 1, 1, REPORTS_COL_COUNT)
+          .setValues([reportRecordToRow(report)]);
+      });
+    },
+
+    findReportById(reportId: string): ReportRecord | null {
+      const target = reportId.trim();
+      if (target.length === 0) {
+        return null;
+      }
+      const rows = readTabDataRows(
+        resolveSpreadsheet(),
+        "Reports",
+        REPORTS_COL_COUNT,
+      );
+      for (const row of rows) {
+        const report = rowToReportRecord(row);
+        if (report.reportId === target) {
+          return report;
+        }
+      }
+      return null;
+    },
+
+    updateReportStatus(reportId: string, status: string): boolean {
+      const target = reportId.trim();
+      return withScriptLock(10_000, () => {
+        if (target.length === 0) {
+          return false;
+        }
+        const reportsSheet = resolveSpreadsheet().getSheetByName("Reports");
+        if (!reportsSheet) {
+          return false;
+        }
+        const lastRow = reportsSheet.getLastRow();
+        if (lastRow <= 1) {
+          return false;
+        }
+        const rows = reportsSheet
+          .getRange(2, 1, lastRow - 1, REPORTS_COL_COUNT)
+          .getValues();
+        for (let i = 0; i < rows.length; i += 1) {
+          if (cellToString(rows[i][0]) === target) {
+            reportsSheet
+              .getRange(i + 2, 5, 1, 1)
+              .setValues([[sanitizeCellForSheet(status.trim())]]);
+            return true;
+          }
+        }
+        return false;
       });
     },
 

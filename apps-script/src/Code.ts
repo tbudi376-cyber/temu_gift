@@ -1,4 +1,13 @@
 import {
+  adminApproveSelectedOrder,
+  adminCreateTestOrder,
+  adminExtendSelectedOrder,
+  adminPermanentlyDeleteSelectedOrder,
+  adminRejectSelectedOrder,
+  adminToggleSuspendSelectedOrder,
+  onOpen,
+} from "./admin";
+import {
   gasRandomBytes,
   getAdminSecret,
   getHmacSecret,
@@ -211,4 +220,15 @@ export function doPost(
   }
 }
 
-export { setupDatabase, seedDemoBirthdayStoryGifts, cleanupLiveTestOrders };
+export {
+  setupDatabase,
+  seedDemoBirthdayStoryGifts,
+  cleanupLiveTestOrders,
+  onOpen,
+  adminApproveSelectedOrder,
+  adminRejectSelectedOrder,
+  adminExtendSelectedOrder,
+  adminToggleSuspendSelectedOrder,
+  adminPermanentlyDeleteSelectedOrder,
+  adminCreateTestOrder,
+};

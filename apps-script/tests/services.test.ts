@@ -48,12 +48,22 @@ function createMockSheet(name: string, initialRows: CellValue[][] = []): MockShe
   };
 }
 
-function makeGasSheetAdapter(state: MockSheetState, callLog?: string[]) {
+function makeGasSheetAdapter(
+  state: MockSheetState,
+  callLog?: string[],
+  activeRow?: number,
+) {
   return {
     getName: () => state.name,
     getLastRow: () => state.rows.length,
     getLastColumn: () =>
       state.rows.reduce((max, row) => Math.max(max, row.length), 0),
+    getActiveRange: () =>
+      activeRow !== undefined
+        ? {
+            getRow: () => activeRow,
+          }
+        : null,
     setFrozenRows: (rows: number) => {
       state.frozenRows = rows;
     },
@@ -62,7 +72,7 @@ function makeGasSheetAdapter(state: MockSheetState, callLog?: string[]) {
       if (rowPosition >= 1 && rowPosition <= state.rows.length) {
         state.rows.splice(rowPosition - 1, 1);
       }
-      return makeGasSheetAdapter(state, callLog);
+      return makeGasSheetAdapter(state, callLog, activeRow);
     },
     getRange: (row: number, col: number, numRows = 1, numCols = 1) => ({
       getValues: () => {
@@ -169,6 +179,11 @@ function setupGasGlobals(opts?: {
     getContentText: () => string;
   };
   driveRemoveHandler?: (fileId: string) => void;
+  activeSelection?: { sheetName: string; row: number } | null;
+  activeUserEmail?: string;
+  sessionThrows?: boolean;
+  alertQueue?: Array<"OK" | "CANCEL" | "YES" | "NO" | "CLOSE">;
+  promptQueue?: Array<{ button: "OK" | "CANCEL" | "CLOSE"; text: string }>;
 }) {
   const props = { ...(opts?.scriptProperties ?? {}) };
   const sheets = opts?.sheets ?? {};
@@ -187,12 +202,21 @@ function setupGasGlobals(opts?: {
     }),
   };
 
+  let activeSelection = opts?.activeSelection ?? null;
+
   const spreadsheetObj = {
     getId: () => "mock-sheet-id",
     getName: () => "Mock Temu Waktu DB",
     getSheetByName: (name: string) => {
       const s = sheets[name];
       return s ? makeGasSheetAdapter(s, callLog) : null;
+    },
+    getActiveSheet: () => {
+      if (!activeSelection) {
+        return null;
+      }
+      const s = sheets[activeSelection.sheetName];
+      return s ? makeGasSheetAdapter(s, callLog, activeSelection.row) : null;
     },
     insertSheet: (name: string) => {
       const s = createMockSheet(name);
@@ -314,9 +338,75 @@ function setupGasGlobals(opts?: {
     getScriptLock: () => lockObj,
   };
 
+  const alertCalls: string[][] = [];
+  const promptCalls: string[][] = [];
+  const createdMenus: Array<{
+    caption: string;
+    items: Array<{ caption: string; functionName: string }>;
+    separators: number;
+    addedToUi: boolean;
+  }> = [];
+  const alertQueue = [...(opts?.alertQueue ?? [])];
+  const promptQueue = [...(opts?.promptQueue ?? [])];
+
+  const UI_BUTTON = {
+    OK: "OK",
+    CANCEL: "CANCEL",
+    YES: "YES",
+    NO: "NO",
+    CLOSE: "CLOSE",
+  } as const;
+  const UI_BUTTON_SET = {
+    OK: "OK",
+    OK_CANCEL: "OK_CANCEL",
+    YES_NO: "YES_NO",
+    YES_NO_CANCEL: "YES_NO_CANCEL",
+  } as const;
+
+  const uiObj = {
+    Button: UI_BUTTON,
+    ButtonSet: UI_BUTTON_SET,
+    createMenu: vi.fn((caption: string) => {
+      const menuState = {
+        caption,
+        items: [] as Array<{ caption: string; functionName: string }>,
+        separators: 0,
+        addedToUi: false,
+      };
+      createdMenus.push(menuState);
+      const menuBuilder = {
+        addItem: (itemCaption: string, functionName: string) => {
+          menuState.items.push({ caption: itemCaption, functionName });
+          return menuBuilder;
+        },
+        addSeparator: () => {
+          menuState.separators += 1;
+          return menuBuilder;
+        },
+        addToUi: () => {
+          menuState.addedToUi = true;
+        },
+      };
+      return menuBuilder;
+    }),
+    alert: vi.fn((...args: unknown[]) => {
+      alertCalls.push(args.map((a) => String(a)));
+      return alertQueue.shift() ?? UI_BUTTON.OK;
+    }),
+    prompt: vi.fn((...args: unknown[]) => {
+      promptCalls.push(args.map((a) => String(a)));
+      const next = promptQueue.shift() ?? { button: UI_BUTTON.CANCEL, text: "" };
+      return {
+        getSelectedButton: () => next.button,
+        getResponseText: () => next.text,
+      };
+    }),
+  };
+
   globalAny.SpreadsheetApp = {
     openById: vi.fn(() => spreadsheetObj),
     getActiveSpreadsheet: vi.fn(() => spreadsheetObj),
+    getUi: vi.fn(() => uiObj),
     newRichTextValue: vi.fn(() => {
       let text = "";
       let linkUrl: string | null = null;
@@ -424,6 +514,17 @@ function setupGasGlobals(opts?: {
     log: vi.fn(),
   };
 
+  globalAny.Session = {
+    getActiveUser: vi.fn(() => {
+      if (opts?.sessionThrows) {
+        throw new Error("Session unavailable");
+      }
+      return {
+        getEmail: () => opts?.activeUserEmail ?? "admin@temuwaktu.example",
+      };
+    }),
+  };
+
   return {
     props,
     sheets,
@@ -436,6 +537,19 @@ function setupGasGlobals(opts?: {
     fileById,
     newBlobCalls,
     callLog,
+    uiObj,
+    createdMenus,
+    alertCalls,
+    promptCalls,
+    pushAlertButton: (btn: "OK" | "CANCEL" | "YES" | "NO" | "CLOSE") => {
+      alertQueue.push(btn);
+    },
+    pushPromptResponse: (button: "OK" | "CANCEL" | "CLOSE", text: string) => {
+      promptQueue.push({ button, text });
+    },
+    setActiveSelection: (next: { sheetName: string; row: number } | null) => {
+      activeSelection = next;
+    },
   };
 }
 
@@ -464,6 +578,7 @@ describe("Integrasi Layanan Apps Script (Fase 1 & Fase 2)", () => {
     delete globalAny.CacheService;
     delete globalAny.ContentService;
     delete globalAny.Logger;
+    delete globalAny.Session;
   });
 
   describe("auth.ts", () => {
@@ -2715,6 +2830,648 @@ describe("Integrasi Layanan Apps Script (Fase 1 & Fase 2)", () => {
       });
       expect(failClosed.ok).toBe(false);
       expect(failClosed.error.code).toBe("INTERNAL");
+    });
+  });
+
+  describe("Task 4 Fase 3 — Ekstensi sheets.ts & Menu Google Sheet admin.ts", () => {
+    it("createSheetsRepository memenuhi AdminRepository: findAllAssetsByOrderCode, deleteAssetsByOrderCode, appendAuditEntry (formula-safe), listAll*, dan Reports", async () => {
+      const sheets = createEmptyDbSheets();
+      sheets.Orders.rows.push(
+        ["", "birthday-story", "draft", "", "", "", 0, "", "", "", "", "", "", "", "", "", "", ""],
+        [
+          "TW-ORD00001",
+          "birthday-story",
+          "active",
+          "hash1",
+          "Budi",
+          "628111111111",
+          35000,
+          "drv_proof_1",
+          "2026-12-01T00:00:00.000Z",
+          "2026-12-01T01:00:00.000Z",
+          "",
+          "2026-12-01T00:00:00.000Z",
+          "",
+          "2026-12-01T00:00:00.000Z",
+          "2026-12-01T01:00:00.000Z",
+          "pidord000001",
+          "drv_fld_1",
+          "https://hadiah.example.com/preview/TW-ORD00001?a=sig1",
+        ],
+      );
+      sheets.Gifts.rows.push(
+        ["", "", "", "{}", "{}", "", "", "", "", "", false, 0, "", ""],
+        [
+          "pidord000001",
+          "TW-ORD00001",
+          "kado-budi",
+          "{}",
+          '{"presetId":"rose","motion":"calm"}',
+          "",
+          "",
+          "",
+          "2026-12-01T01:00:00.000Z",
+          "2027-12-01T01:00:00.000Z",
+          false,
+          3,
+          "2026-12-01T02:00:00.000Z",
+          "2026-12-01T03:00:00.000Z",
+        ],
+      );
+      sheets.Assets.rows.push(
+        ["", "TW-ORD00001", "photo", "drv_skip", "image/jpeg", 100, ""],
+        ["ast_1", "TW-ORD00001", "photo", "drv_p1", "image/jpeg", 1024, "2026-12-01T00:00:00.000Z"],
+        ["ast_keep", "TW-KEEP9999", "photo", "drv_keep", "image/jpeg", 2048, "2026-12-01T00:00:00.000Z"],
+        ["ast_2", "TW-ORD00001", "payment_proof", "drv_proof_1", "image/png", 512, "2026-12-01T00:05:00.000Z"],
+      );
+
+      const env = setupGasGlobals({ sheets });
+      const { createSheetsRepository } = await import("../src/sheets");
+      const repo = createSheetsRepository() as unknown as import("../src/core/admin-actions").AdminRepository;
+
+      // listAllOrders / listAllGifts / listAllAssets membaca 1 batch getValues()
+      const allOrders = repo.listAllOrders();
+      expect(allOrders).toHaveLength(1);
+      expect(allOrders[0].orderCode).toBe("TW-ORD00001");
+      expect(sheets.Orders.getValuesCalls).toBe(1);
+
+      const allGifts = repo.listAllGifts();
+      expect(allGifts).toHaveLength(1);
+      expect(allGifts[0].orderCode).toBe("TW-ORD00001");
+      expect(sheets.Gifts.getValuesCalls).toBe(1);
+
+      const allAssets = repo.listAllAssets();
+      expect(allAssets).toHaveLength(3);
+      expect(sheets.Assets.getValuesCalls).toBe(1);
+
+      // findAllAssetsByOrderCode mengembalikan foto + bukti bayar
+      const orderAssets = repo.findAllAssetsByOrderCode("  tw-ord00001 ");
+      expect(orderAssets.map((a) => a.assetId)).toEqual(["ast_1", "ast_2"]);
+
+      // deleteAssetsByOrderCode mengunci ScriptLock dan menghapus bottom-up
+      env.callLog.length = 0;
+      const deletedCount = repo.deleteAssetsByOrderCode("tw-ord00001");
+      expect(deletedCount).toBe(2);
+      expect(env.callLog).toEqual(["tryLock", "releaseLock"]);
+      expect(sheets.Assets.deleteRowCalls).toEqual([5, 3]);
+      expect(sheets.Assets.rows.map((r) => r[0])).toEqual(["asset_id", "", "ast_keep"]);
+
+      // appendAuditEntry mengunci ScriptLock + menyaring formula injection
+      env.callLog.length = 0;
+      repo.appendAuditEntry({
+        timestamp: "2026-12-01T04:00:00.000Z",
+        adminEmail: "=HYPERLINK(\"http://evil\",\"admin\")",
+        action: "+SUSPEND",
+        orderCode: "TW-ORD00001",
+        detail: "@SUM(1,2)",
+      });
+      expect(env.callLog).toEqual(["tryLock", "setValues:Audit", "releaseLock"]);
+      expect(sheets.Audit.rows[1]).toEqual([
+        "2026-12-01T04:00:00.000Z",
+        "'=HYPERLINK(\"http://evil\",\"admin\")",
+        "'+SUSPEND",
+        "TW-ORD00001",
+        "'@SUM(1,2)",
+      ]);
+
+      // addReportRecord (LockService + sanitasi formula), findReportById, updateReportStatus (LockService)
+      env.callLog.length = 0;
+      repo.addReportRecord({
+        reportId: "rep_001",
+        publicId: "pidord000001",
+        reason: "=CMD|'/C calc'!A0",
+        note: "-catatan berbahaya",
+        status: "open",
+        createdAt: "2026-12-01T05:00:00.000Z",
+      });
+      expect(env.callLog).toEqual(["tryLock", "setValues:Reports", "releaseLock"]);
+      expect(sheets.Reports.rows[1]).toEqual([
+        "rep_001",
+        "pidord000001",
+        "'=CMD|'/C calc'!A0",
+        "'-catatan berbahaya",
+        "open",
+        "2026-12-01T05:00:00.000Z",
+      ]);
+
+      expect(repo.findReportById("rep_001")).toMatchObject({
+        reportId: "rep_001",
+        publicId: "pidord000001",
+        status: "open",
+      });
+      expect(repo.findReportById("rep_missing")).toBeNull();
+
+      env.callLog.length = 0;
+      expect(repo.updateReportStatus("rep_001", "resolved")).toBe(true);
+      expect(env.callLog).toEqual(["tryLock", "setValues:Reports", "releaseLock"]);
+      expect(repo.findReportById("rep_001")?.status).toBe("resolved");
+      expect(repo.updateReportStatus("rep_missing", "resolved")).toBe(false);
+    });
+
+    it("onOpen() membangun menu Temu Waktu murni UI tanpa memanggil PropertiesService, DriveApp, Session, atau LockService", async () => {
+      const sheets = createEmptyDbSheets();
+      const env = setupGasGlobals({ sheets });
+
+      // Hapus API berat/izin untuk membuktikan onOpen() murni UI
+      const globalAny = globalThis as Record<string, unknown>;
+      delete globalAny.PropertiesService;
+      delete globalAny.DriveApp;
+      delete globalAny.Session;
+      delete globalAny.LockService;
+
+      const { onOpen } = await import("../src/Code");
+      expect(() => onOpen()).not.toThrow();
+      expect(env.createdMenus).toHaveLength(1);
+      expect(env.createdMenus[0].caption).toBe("Temu Waktu");
+      expect(env.createdMenus[0].addedToUi).toBe(true);
+      expect(env.createdMenus[0].items).toEqual([
+        { caption: "Setujui order terpilih", functionName: "adminApproveSelectedOrder" },
+        { caption: "Tolak order terpilih", functionName: "adminRejectSelectedOrder" },
+        { caption: "Perpanjang order terpilih", functionName: "adminExtendSelectedOrder" },
+        { caption: "Tangguhkan / Aktifkan kembali", functionName: "adminToggleSuspendSelectedOrder" },
+        { caption: "Hapus permanen order terpilih", functionName: "adminPermanentlyDeleteSelectedOrder" },
+        { caption: "Buat kode pengujian", functionName: "adminCreateTestOrder" },
+      ]);
+    });
+
+    it("adminApproveSelectedOrder menyetujui baris in_review, mengisi public_id & expires_at, dan fallback admin-unknown saat email kosong", async () => {
+      const sheets = createEmptyDbSheets();
+      sheets.Settings.rows.push(["active_days", "365"]);
+      sheets.Orders.rows.push([
+        "TW-APPR2345",
+        "birthday-story",
+        "in_review",
+        "hash-buyer",
+        "Sari",
+        "6281234567890",
+        35000,
+        "drv_proof_1",
+        "2026-12-01T00:00:00.000Z",
+        "",
+        "",
+        "2026-12-01T00:00:00.000Z",
+        "2026-12-08T00:00:00.000Z",
+        "2026-12-01T00:00:00.000Z",
+        "2026-12-01T00:00:00.000Z",
+        "",
+        "",
+        "",
+      ]);
+      sheets.Gifts.rows.push([
+        "",
+        "TW-APPR2345",
+        "",
+        "{}",
+        "{}",
+        "",
+        "",
+        "",
+        "",
+        "",
+        false,
+        0,
+        "",
+        "",
+      ]);
+      // Order kedua untuk uji fallback email kosong
+      sheets.Orders.rows.push([
+        "TW-APPR5678",
+        "birthday-story",
+        "in_review",
+        "hash-buyer-2",
+        "Raka",
+        "6281234567891",
+        35000,
+        "drv_proof_2",
+        "2026-12-01T00:00:00.000Z",
+        "",
+        "",
+        "2026-12-01T00:00:00.000Z",
+        "2026-12-08T00:00:00.000Z",
+        "2026-12-01T00:00:00.000Z",
+        "2026-12-01T00:00:00.000Z",
+        "",
+        "",
+        "",
+      ]);
+      sheets.Gifts.rows.push([
+        "",
+        "TW-APPR5678",
+        "",
+        "{}",
+        "{}",
+        "",
+        "",
+        "",
+        "",
+        "",
+        false,
+        0,
+        "",
+        "",
+      ]);
+
+      const env = setupGasGlobals({
+        sheets,
+        scriptProperties: {
+          HMAC_SECRET: VALID_SECRET,
+          ADMIN_SECRET: VALID_ADMIN_SECRET,
+          SITE_URL: "https://hadiah.example.com",
+        },
+        activeSelection: { sheetName: "Orders", row: 2 },
+        activeUserEmail: "owner@temuwaktu.id",
+      });
+
+      const { adminApproveSelectedOrder } = await import("../src/Code");
+      adminApproveSelectedOrder();
+
+      expect(sheets.Orders.rows[1][2]).toBe("active");
+      const publicId = String(sheets.Orders.rows[1][15]);
+      expect(publicId).toHaveLength(12);
+      expect(sheets.Gifts.rows[1][0]).toBe(publicId);
+      expect(String(sheets.Gifts.rows[1][9])).not.toBe("");
+      expect(sheets.Audit.rows).toHaveLength(2);
+      expect(sheets.Audit.rows[1][1]).toBe("owner@temuwaktu.id");
+      expect(sheets.Audit.rows[1][2]).toBe("APPROVE_ORDER");
+      expect(sheets.Audit.rows[1][3]).toBe("TW-APPR2345");
+      expect(env.alertCalls[env.alertCalls.length - 1]?.join(" ")).toContain("TW-APPR2345");
+
+      // Uji fallback admin-unknown saat Session.getActiveUser().getEmail() kosong
+      vi.resetModules();
+      setupGasGlobals({
+        sheets,
+        scriptProperties: { HMAC_SECRET: VALID_SECRET },
+        activeSelection: { sheetName: "Orders", row: 3 },
+        activeUserEmail: "   ",
+      });
+      const codeMod2 = await import("../src/Code");
+      codeMod2.adminApproveSelectedOrder();
+      expect(sheets.Orders.rows[2][2]).toBe("active");
+      expect(sheets.Audit.rows).toHaveLength(3);
+      expect(sheets.Audit.rows[2][1]).toBe("admin-unknown");
+    });
+
+    it("adminRejectSelectedOrder membatalkan saat CANCEL/kosong dan menolak + menulis Audit saat alasan diisi", async () => {
+      const sheets = createEmptyDbSheets();
+      sheets.Orders.rows.push([
+        "TW-REJC2345",
+        "birthday-story",
+        "in_review",
+        "hash",
+        "Dina",
+        "6281234567890",
+        35000,
+        "drv_proof_1",
+        "2026-12-01T00:00:00.000Z",
+        "",
+        "",
+        "2026-12-01T00:00:00.000Z",
+        "2026-12-08T00:00:00.000Z",
+        "2026-12-01T00:00:00.000Z",
+        "2026-12-01T00:00:00.000Z",
+        "",
+        "",
+        "",
+      ]);
+
+      const env = setupGasGlobals({
+        sheets,
+        activeSelection: { sheetName: "Orders", row: 2 },
+        activeUserEmail: "reviewer@temuwaktu.id",
+        promptQueue: [
+          { button: "CANCEL", text: "tidak jadi" },
+          { button: "OK", text: "   " },
+          { button: "OK", text: "Nominal transfer kurang" },
+        ],
+      });
+
+      const { adminRejectSelectedOrder } = await import("../src/Code");
+
+      // 1. Prompt CANCEL -> tidak mengubah status atau menulis Audit
+      adminRejectSelectedOrder();
+      expect(sheets.Orders.rows[1][2]).toBe("in_review");
+      expect(sheets.Audit.rows).toHaveLength(1);
+
+      // 2. Prompt OK tapi kosong -> batal menolak
+      adminRejectSelectedOrder();
+      expect(sheets.Orders.rows[1][2]).toBe("in_review");
+      expect(sheets.Audit.rows).toHaveLength(1);
+      expect(env.alertCalls[env.alertCalls.length - 1]?.join(" ")).toContain("wajib");
+
+      // 3. Prompt OK + alasan valid -> status rejected + Audit
+      adminRejectSelectedOrder();
+      expect(sheets.Orders.rows[1][2]).toBe("rejected");
+      expect(sheets.Orders.rows[1][10]).toBe("Nominal transfer kurang");
+      expect(sheets.Audit.rows).toHaveLength(2);
+      expect(sheets.Audit.rows[1][1]).toBe("reviewer@temuwaktu.id");
+      expect(sheets.Audit.rows[1][2]).toBe("REJECT_ORDER");
+      expect(sheets.Audit.rows[1][4]).toContain("Nominal transfer kurang");
+    });
+
+    it("adminExtendSelectedOrder memperpanjang order active dan expired dalam masa tenggang lewat prompt hari", async () => {
+      const sheets = createEmptyDbSheets();
+      sheets.Settings.rows.push(["grace_days", "30"]);
+      const futureIso = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString();
+      const recentExpiredIso = new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString();
+
+      sheets.Orders.rows.push(
+        [
+          "TW-EXTA2345",
+          "birthday-story",
+          "active",
+          "hash1",
+          "Budi",
+          "6281111",
+          35000,
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "pidexta12345",
+          "",
+          "",
+        ],
+        [
+          "TW-EXTE2345",
+          "birthday-story",
+          "expired",
+          "hash2",
+          "Ani",
+          "6282222",
+          35000,
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "pidexte12345",
+          "",
+          "",
+        ],
+      );
+      sheets.Gifts.rows.push(
+        [
+          "pidexta12345",
+          "TW-EXTA2345",
+          "",
+          "{}",
+          "{}",
+          "",
+          "",
+          "",
+          "2025-12-01T00:00:00.000Z",
+          futureIso,
+          false,
+          0,
+          "",
+          "",
+        ],
+        [
+          "pidexte12345",
+          "TW-EXTE2345",
+          "",
+          "{}",
+          "{}",
+          "",
+          "",
+          "",
+          "2025-11-01T00:00:00.000Z",
+          recentExpiredIso,
+          false,
+          0,
+          "",
+          "",
+        ],
+      );
+
+      const env = setupGasGlobals({
+        sheets,
+        activeSelection: { sheetName: "Orders", row: 2 },
+        promptQueue: [
+          { button: "OK", text: "abc" },
+          { button: "OK", text: "30" },
+          { button: "OK", text: "14" },
+        ],
+      });
+
+      const { adminExtendSelectedOrder } = await import("../src/Code");
+
+      // Input non-angka ditolak
+      adminExtendSelectedOrder();
+      expect(sheets.Gifts.rows[1][9]).toBe(futureIso);
+      expect(sheets.Audit.rows).toHaveLength(1);
+
+      // Active diperpanjang 30 hari
+      adminExtendSelectedOrder();
+      const extendedActiveMs = Date.parse(String(sheets.Gifts.rows[1][9]));
+      expect(extendedActiveMs).toBeGreaterThan(Date.parse(futureIso) + 29 * 24 * 60 * 60 * 1000);
+      expect(sheets.Orders.rows[1][2]).toBe("active");
+
+      // Expired dalam masa tenggang diperpanjang 14 hari -> kembali active
+      env.setActiveSelection({ sheetName: "Orders", row: 3 });
+      adminExtendSelectedOrder();
+      expect(sheets.Orders.rows[2][2]).toBe("active");
+      expect(Date.parse(String(sheets.Gifts.rows[2][9]))).toBeGreaterThan(Date.now() + 13 * 24 * 60 * 60 * 1000);
+      expect(sheets.Audit.rows).toHaveLength(3);
+      expect(sheets.Audit.rows[1][2]).toBe("EXTEND_ORDER");
+      expect(sheets.Audit.rows[2][2]).toBe("EXTEND_ORDER");
+    });
+
+    it("adminToggleSuspendSelectedOrder dari tab Reports menangguhkan gift terkait dan mengubah status report menjadi resolved", async () => {
+      const sheets = createEmptyDbSheets();
+      sheets.Orders.rows.push([
+        "TW-SUSP2345",
+        "birthday-story",
+        "active",
+        "hash",
+        "Sari",
+        "628123",
+        35000,
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "pidsusp12345",
+        "",
+        "",
+      ]);
+      sheets.Gifts.rows.push([
+        "pidsusp12345",
+        "TW-SUSP2345",
+        "sari-bimo",
+        "{}",
+        "{}",
+        "",
+        "",
+        "",
+        "2026-12-01T00:00:00.000Z",
+        "2027-12-01T00:00:00.000Z",
+        false,
+        0,
+        "",
+        "",
+      ]);
+      sheets.Reports.rows.push([
+        "rep_901",
+        "pidsusp12345",
+        "Konten mengganggu",
+        "Dilaporkan penerima",
+        "open",
+        "2026-12-01T05:00:00.000Z",
+      ]);
+
+      setupGasGlobals({
+        sheets,
+        activeSelection: { sheetName: "Reports", row: 2 },
+        activeUserEmail: "moderator@temuwaktu.id",
+      });
+
+      const { adminToggleSuspendSelectedOrder } = await import("../src/Code");
+      adminToggleSuspendSelectedOrder();
+
+      expect(sheets.Gifts.rows[1][10]).toBe(true);
+      expect(sheets.Reports.rows[1][4]).toBe("resolved");
+      expect(sheets.Audit.rows).toHaveLength(2);
+      expect(sheets.Audit.rows[1][1]).toBe("moderator@temuwaktu.id");
+      expect(sheets.Audit.rows[1][2]).toBe("SUSPEND_GIFT");
+      expect(sheets.Audit.rows[1][4]).toContain("rep_901");
+    });
+
+    it("adminPermanentlyDeleteSelectedOrder mewajibkan konfirmasi ganda (YES_NO + ketik ulang orderCode persis) lalu menghapus Drive & mengosongkan PII tanpa setRichTextValue kosong", async () => {
+      const sheets = createEmptyDbSheets();
+      sheets.Orders.rows.push([
+        "TW-DEKM2345",
+        "birthday-story",
+        "expired",
+        "secret-hash",
+        "Nama Pribadi",
+        "62899999999",
+        35000,
+        "drv_proof_del",
+        "2026-10-01T00:00:00.000Z",
+        "2026-10-01T01:00:00.000Z",
+        "",
+        "2026-10-01T00:00:00.000Z",
+        "",
+        "2026-10-01T00:00:00.000Z",
+        "2026-10-01T01:00:00.000Z",
+        "piddelp12345",
+        "drv_folder_del",
+        "https://hadiah.example.com/preview/TW-DEKM2345?a=sig",
+      ]);
+      sheets.Gifts.rows.push([
+        "piddelp12345",
+        "TW-DEKM2345",
+        "slug-pribadi",
+        '{"secret":"isi"}',
+        "{}",
+        "pwd-hash",
+        "pwd-salt",
+        "petunjuk",
+        "2026-10-01T01:00:00.000Z",
+        "2026-11-01T01:00:00.000Z",
+        false,
+        5,
+        "",
+        "",
+      ]);
+      sheets.Assets.rows.push(
+        ["ast_p1", "TW-DEKM2345", "photo", "drv_photo_del", "image/jpeg", 1500, "2026-10-01T00:00:00.000Z"],
+        ["ast_pr1", "TW-DEKM2345", "payment_proof", "drv_proof_del", "image/png", 900, "2026-10-01T00:00:00.000Z"],
+      );
+
+      const removedIds: string[] = [];
+      const env = setupGasGlobals({
+        sheets,
+        activeSelection: { sheetName: "Orders", row: 2 },
+        activeUserEmail: "admin@temuwaktu.id",
+        driveRemoveHandler: (fileId) => {
+          removedIds.push(fileId);
+        },
+      });
+
+      const { adminPermanentlyDeleteSelectedOrder } = await import("../src/Code");
+
+      // 1. Konfirmasi #1 = NO -> dibatalkan
+      env.pushAlertButton("NO");
+      adminPermanentlyDeleteSelectedOrder();
+      expect(sheets.Orders.rows[1][2]).toBe("expired");
+      expect(removedIds).toEqual([]);
+
+      // 2. Konfirmasi #1 = YES, konfirmasi #2 tidak cocok -> dibatalkan
+      env.pushAlertButton("YES");
+      env.pushPromptResponse("OK", "TW-SALAH000");
+      adminPermanentlyDeleteSelectedOrder();
+      expect(sheets.Orders.rows[1][2]).toBe("expired");
+      expect(removedIds).toEqual([]);
+      expect(env.alertCalls[env.alertCalls.length - 1]?.join(" ")).toContain("tidak cocok");
+
+      // 3. Kedua konfirmasi lolos -> Drive dihapus (file dulu, folder akhir), Assets dihapus, PII dikosongkan, Audit ditulis
+      sheets.Orders.setRichTextCalls.length = 0;
+      env.pushAlertButton("YES");
+      env.pushPromptResponse("OK", "tw-dekm2345");
+      adminPermanentlyDeleteSelectedOrder();
+      expect(removedIds).toEqual(["drv_photo_del", "drv_proof_del", "drv_folder_del"]);
+      expect(sheets.Assets.rows).toHaveLength(1);
+      expect(sheets.Orders.rows[1][2]).toBe("deleted");
+      expect(sheets.Orders.rows[1][3]).toBe("");
+      expect(sheets.Orders.rows[1][4]).toBe("");
+      expect(sheets.Orders.rows[1][5]).toBe("");
+      expect(sheets.Orders.rows[1][7]).toBe("");
+      expect(sheets.Orders.rows[1][15]).toBe("");
+      expect(sheets.Orders.rows[1][16]).toBe("");
+      expect(sheets.Orders.rows[1][17]).toBe("");
+      expect(sheets.Orders.setRichTextCalls).toHaveLength(0);
+      expect(sheets.Gifts.rows[1][0]).toBe("");
+      expect(sheets.Gifts.rows[1][2]).toBe("");
+      expect(sheets.Gifts.rows[1][3]).toBe("");
+      expect(sheets.Audit.rows).toHaveLength(2);
+      expect(sheets.Audit.rows[1][2]).toBe("DELETE_ORDER_PERMANENT");
+    });
+
+    it("adminCreateTestOrder menambahkan order uji ke Orders & Gifts, menulis Audit, dan menampilkan tautan di alert", async () => {
+      const sheets = createEmptyDbSheets();
+      sheets.Settings.rows.push(["draft_days", "7"]);
+      const env = setupGasGlobals({
+        sheets,
+        scriptProperties: {
+          HMAC_SECRET: VALID_SECRET,
+          ADMIN_SECRET: VALID_ADMIN_SECRET,
+          SITE_URL: "https://hadiah.example.com/",
+        },
+        activeUserEmail: "qa@temuwaktu.id",
+      });
+
+      const { adminCreateTestOrder } = await import("../src/Code");
+      adminCreateTestOrder();
+
+      expect(sheets.Orders.rows).toHaveLength(2);
+      expect(sheets.Gifts.rows).toHaveLength(2);
+      expect(sheets.Orders.rows[1][2]).toBe("draft");
+      expect(sheets.Orders.rows[1][6]).toBe(0);
+      const orderCode = String(sheets.Orders.rows[1][0]);
+      expect(orderCode).toMatch(/^TW-/);
+      expect(sheets.Audit.rows).toHaveLength(2);
+      expect(sheets.Audit.rows[1][1]).toBe("qa@temuwaktu.id");
+      expect(sheets.Audit.rows[1][2]).toBe("CREATE_TEST_ORDER");
+      expect(sheets.Audit.rows[1][3]).toBe(orderCode);
+
+      const alertMsg = env.alertCalls[env.alertCalls.length - 1]?.join("\n") ?? "";
+      expect(alertMsg).toContain(orderCode);
+      expect(alertMsg).toContain(`https://hadiah.example.com/kelola/${orderCode}?t=`);
+      expect(alertMsg).toContain(`https://hadiah.example.com/preview/${orderCode}?a=`);
+      expect(alertMsg).toContain(`https://hadiah.example.com/kelola/${orderCode}?a=`);
     });
   });
 });
