@@ -52,7 +52,7 @@ function clampGasCacheTtl(sec: number): number {
   return rounded;
 }
 
-function createGasCacheStore(): CacheStore {
+export function createGasCacheStore(): CacheStore {
   const scriptCache = CacheService.getScriptCache();
   return {
     get(key: string): string | null {
@@ -73,6 +73,17 @@ function createGasCacheStore(): CacheStore {
         scriptCache.put(key, value, clampGasCacheTtl(expirationInSeconds));
       } catch {
         // Abaikan error kuota/ukuran CacheService agar request tetap berjalan.
+      }
+    },
+    withLock<T>(fn: () => T): T {
+      const lock = LockService.getScriptLock();
+      if (!lock.tryLock(3_000)) {
+        throw new Error("SERVER_BUSY");
+      }
+      try {
+        return fn();
+      } finally {
+        lock.releaseLock();
       }
     },
   };

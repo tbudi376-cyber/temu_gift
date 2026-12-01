@@ -22,8 +22,11 @@ export function getOrCreateRootFolder(): GoogleAppsScript.Drive.Folder {
   }
 
   const existing = DriveApp.getFoldersByName(ROOT_FOLDER_NAME);
-  if (existing.hasNext()) {
-    return existing.next();
+  while (existing.hasNext()) {
+    const candidate = existing.next();
+    if (typeof candidate.isTrashed !== "function" || !candidate.isTrashed()) {
+      return candidate;
+    }
   }
 
   return DriveApp.createFolder(ROOT_FOLDER_NAME);
@@ -34,8 +37,11 @@ function getOrCreateChildFolder(
   name: string,
 ): GoogleAppsScript.Drive.Folder {
   const existing = parent.getFoldersByName(name);
-  if (existing.hasNext()) {
-    return existing.next();
+  while (existing.hasNext()) {
+    const candidate = existing.next();
+    if (typeof candidate.isTrashed !== "function" || !candidate.isTrashed()) {
+      return candidate;
+    }
   }
   return parent.createFolder(name);
 }
@@ -139,7 +145,12 @@ export function createDriveOrderStore(): OrderDriveStore {
         return;
       }
 
-      if (!Drive || !Drive.Files || typeof Drive.Files.remove !== "function") {
+      if (
+        typeof Drive === "undefined" ||
+        !Drive ||
+        !Drive.Files ||
+        typeof Drive.Files.remove !== "function"
+      ) {
         throw new Error("Drive Advanced Service belum aktif.");
       }
 

@@ -6,6 +6,8 @@ import {
   checkAndMarkViewDedupe,
   PUBLIC_CONFIG_CACHE_TTL_SEC,
   UNLOCK_RATE_LIMIT,
+  VIEW_GLOBAL_RATE_LIMIT,
+  VIEW_PER_GIFT_RATE_LIMIT,
 } from "./ratelimit";
 import { evaluateGiftAccess } from "./status";
 import {
@@ -510,7 +512,7 @@ export function handleUnlock(
 
   const rl = checkAndConsumeRateLimit(
     deps.cache,
-    { key: `unlock:${gift.publicId}`, ...UNLOCK_RATE_LIMIT },
+    { key: `unlock:${gift.publicId}`, ...UNLOCK_RATE_LIMIT, atomic: true },
     nowMs,
   );
   if (!rl.allowed) {
@@ -567,6 +569,30 @@ export function handleView(
     return errorResponse(
       "INVALID_INPUT",
       `viewerKey maksimal ${MAX_SLUG_LENGTH} karakter.`,
+    );
+  }
+
+  const perGiftRl = checkAndConsumeRateLimit(
+    deps.cache,
+    { key: `view_rl:${publicId}`, ...VIEW_PER_GIFT_RATE_LIMIT },
+    nowMs,
+  );
+  if (!perGiftRl.allowed) {
+    return errorResponse(
+      "RATE_LIMITED",
+      `Terlalu banyak permintaan view untuk gift ini. Coba lagi dalam ${perGiftRl.retryAfterSec} detik.`,
+    );
+  }
+
+  const globalRl = checkAndConsumeRateLimit(
+    deps.cache,
+    { key: "view_rl:global", ...VIEW_GLOBAL_RATE_LIMIT },
+    nowMs,
+  );
+  if (!globalRl.allowed) {
+    return errorResponse(
+      "RATE_LIMITED",
+      `Terlalu banyak permintaan view saat ini. Coba lagi dalam ${globalRl.retryAfterSec} detik.`,
     );
   }
 

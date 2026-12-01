@@ -2117,3 +2117,127 @@ describe("Security Hardening (Phase 2 Audit Wave)", () => {
     expect(fixture.drive.removeFilePermanently).toHaveBeenCalledTimes(3);
   });
 });
+
+describe("Security Hardening [MED-1] (Task 0 Fase 3)", () => {
+  it("handleCreateOrder memanggil cache.withLock untuk rate limit globalnya dan meneruskan SERVER_BUSY", () => {
+    const fixture = makeOrderFixture();
+    const withLockSpy = vi.fn((fn: () => unknown) => fn());
+    fixture.deps.cache = {
+      get: fixture.deps.cache.get.bind(fixture.deps.cache),
+      put: fixture.deps.cache.put.bind(fixture.deps.cache),
+      withLock: <T>(fn: () => T): T => withLockSpy(fn) as T,
+    };
+
+    const res = handleCreateOrder({ templateId: "birthday-story" }, fixture.deps);
+    expect(res.ok).toBe(true);
+    expect(withLockSpy).toHaveBeenCalledTimes(1);
+
+    withLockSpy.mockImplementationOnce(() => {
+      throw new Error("SERVER_BUSY");
+    });
+    expect(() =>
+      handleCreateOrder({ templateId: "birthday-story" }, fixture.deps),
+    ).toThrow("SERVER_BUSY");
+  });
+
+  it("authorizeOrderAccess (getOrder/saveOrder/getPreview) menolak RATE_LIMITED setelah 15 kegagalan token tanpa membaca repo lagi, dan panggilan valid sebelumnya tidak menambah penghitung gagal", () => {
+    const fixture = makeOrderFixture();
+    const created = createOrderForTest(fixture);
+
+    // 20 panggilan valid berturut-turut tidak menambah penghitung gagal
+    for (let i = 0; i < 20; i += 1) {
+      const validGet = handleGetOrder(
+        { orderCode: created.orderCode, token: created.manageToken },
+        fixture.deps,
+      );
+      expect(validGet.ok).toBe(true);
+    }
+
+    // 15 kegagalan campuran (token kosong, token salah pada getOrder/saveOrder/getPreview)
+    for (let i = 0; i < 5; i += 1) {
+      const r1 = handleGetOrder(
+        { orderCode: created.orderCode, token: "" },
+        fixture.deps,
+      );
+      expect(r1.ok).toBe(false);
+      if (!r1.ok) expect(r1.error.code).toBe("FORBIDDEN");
+
+      const r2 = handleSaveOrder(
+        { orderCode: created.orderCode, token: "token-salah", buyerName: "X" },
+        fixture.deps,
+      );
+      expect(r2.ok).toBe(false);
+      if (!r2.ok) expect(r2.error.code).toBe("FORBIDDEN");
+
+      const r3 = handleGetPreview(
+        { orderCode: created.orderCode, token: "token-palsu" },
+        fixture.deps,
+      );
+      expect(r3.ok).toBe(false);
+      if (!r3.ok) expect(r3.error.code).toBe("FORBIDDEN");
+    }
+
+    // Percobaan ke-16 (bahkan dengan token valid) -> RATE_LIMITED tanpa membaca repo
+    vi.clearAllMocks();
+    const blockedGet = handleGetOrder(
+      { orderCode: created.orderCode, token: created.manageToken },
+      fixture.deps,
+    );
+    expect(blockedGet.ok).toBe(false);
+    if (!blockedGet.ok) {
+      expect(blockedGet.error.code).toBe("RATE_LIMITED");
+    }
+
+    const blockedSave = handleSaveOrder(
+      { orderCode: created.orderCode, token: created.manageToken, buyerName: "Dina" },
+      fixture.deps,
+    );
+    expect(blockedSave.ok).toBe(false);
+    if (!blockedSave.ok) {
+      expect(blockedSave.error.code).toBe("RATE_LIMITED");
+    }
+
+    const blockedPreview = handleGetPreview(
+      { orderCode: created.orderCode, token: created.manageToken },
+      fixture.deps,
+    );
+    expect(blockedPreview.ok).toBe(false);
+    if (!blockedPreview.ok) {
+      expect(blockedPreview.error.code).toBe("RATE_LIMITED");
+    }
+
+    expect(fixture.repo.findOrderByCode).not.toHaveBeenCalled();
+  });
+
+  it("handleSaveOrder menolak RATE_LIMITED setelah melampaui SAVE_ORDER_RATE_LIMIT (90/10 menit per order)", () => {
+    const fixture = makeOrderFixture();
+    const created = createOrderForTest(fixture);
+
+    for (let i = 0; i < 90; i += 1) {
+      const ok = handleSaveOrder(
+        {
+          orderCode: created.orderCode,
+          token: created.manageToken,
+          buyerName: `Raka ${i}`,
+        },
+        fixture.deps,
+      );
+      expect(ok.ok).toBe(true);
+    }
+
+    vi.clearAllMocks();
+    const limited = handleSaveOrder(
+      {
+        orderCode: created.orderCode,
+        token: created.manageToken,
+        buyerName: "Raka 91",
+      },
+      fixture.deps,
+    );
+    expect(limited.ok).toBe(false);
+    if (!limited.ok) {
+      expect(limited.error.code).toBe("RATE_LIMITED");
+    }
+    expect(fixture.repo.updateOrderAndGift).not.toHaveBeenCalled();
+  });
+});

@@ -1136,6 +1136,30 @@ describe("handleUnlock", () => {
       expect(noPassGift.error.code).toBe("INVALID_INPUT");
     }
   });
+
+  it("KEAMANAN [MED-1]: handleUnlock memakai rate limit atomik (withLock dipanggil) dan meneruskan error SERVER_BUSY", () => {
+    const { deps } = setupLockedGift();
+    const withLockSpy = vi.fn((fn: () => unknown) => fn());
+    deps.cache = {
+      get: deps.cache.get.bind(deps.cache),
+      put: deps.cache.put.bind(deps.cache),
+      withLock: <T>(fn: () => T): T => withLockSpy(fn) as T,
+    };
+
+    const res = handleUnlock(
+      { slug: "demo-sari-kunci", password: "bintang25" },
+      deps,
+    );
+    expect(res.ok).toBe(true);
+    expect(withLockSpy).toHaveBeenCalledTimes(1);
+
+    withLockSpy.mockImplementationOnce(() => {
+      throw new Error("SERVER_BUSY");
+    });
+    expect(() =>
+      handleUnlock({ slug: "demo-sari-kunci", password: "bintang25" }, deps),
+    ).toThrow("SERVER_BUSY");
+  });
 });
 
 describe("handleView", () => {
@@ -1223,5 +1247,77 @@ describe("handleView", () => {
       expect(ignored).toEqual({ ok: true, data: { counted: false } });
     }
     expect(repo.incrementGiftViewCount).toHaveBeenCalledTimes(2);
+  });
+
+  it("KEAMANAN [MED-1]: handleView menolak RATE_LIMITED setelah melewati VIEW_PER_GIFT_RATE_LIMIT (120) meski viewerKey berbeda-beda tanpa membaca repo", () => {
+    const { deps, repo } = makeFixture({
+      gifts: [
+        {
+          publicId: "pub_rl_gift",
+          orderCode: "TW-VRL1",
+          customSlug: "slug-vrl1",
+          contentJson: makeSampleContentJson(),
+          themeJson: "",
+          passwordHash: "",
+          passwordSalt: "",
+          passwordHint: "",
+          activatedAt: new Date(BASE_NOW_MS - 1000).toISOString(),
+          expiresAt: futureIso,
+          isSuspended: false,
+          viewCount: 0,
+          firstViewedAt: "",
+          lastViewedAt: "",
+        },
+      ],
+      orders: [
+        {
+          orderCode: "TW-VRL1",
+          templateId: "birthday-story",
+          status: "active",
+          publicId: "pub_rl_gift",
+        },
+      ],
+    });
+
+    for (let i = 0; i < 120; i += 1) {
+      const ok = handleView(
+        { publicId: "pub_rl_gift", viewerKey: `vk_${i}` },
+        deps,
+      );
+      expect(ok.ok).toBe(true);
+    }
+
+    vi.clearAllMocks();
+    const blocked = handleView(
+      { publicId: "pub_rl_gift", viewerKey: "vk_120" },
+      deps,
+    );
+    expect(blocked.ok).toBe(false);
+    if (!blocked.ok) {
+      expect(blocked.error.code).toBe("RATE_LIMITED");
+    }
+    expect(repo.findGiftBySlugOrPublicId).not.toHaveBeenCalled();
+    expect(repo.incrementGiftViewCount).not.toHaveBeenCalled();
+  });
+
+  it("KEAMANAN [MED-1]: handleView menolak RATE_LIMITED setelah melewati VIEW_GLOBAL_RATE_LIMIT (600) lintas gift", () => {
+    const { deps, repo } = makeFixture();
+
+    for (let i = 0; i < 600; i += 1) {
+      const pid = `pub_global_${Math.floor(i / 10)}`;
+      const ok = handleView({ publicId: pid, viewerKey: `vk_${i}` }, deps);
+      expect(ok.ok).toBe(true);
+    }
+
+    vi.clearAllMocks();
+    const blocked = handleView(
+      { publicId: "pub_global_baru", viewerKey: "vk_600" },
+      deps,
+    );
+    expect(blocked.ok).toBe(false);
+    if (!blocked.ok) {
+      expect(blocked.error.code).toBe("RATE_LIMITED");
+    }
+    expect(repo.findGiftBySlugOrPublicId).not.toHaveBeenCalled();
   });
 });

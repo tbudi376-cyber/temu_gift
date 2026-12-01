@@ -1,17 +1,25 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   type CacheStore,
   CHECK_SLUG_RATE_LIMIT,
   checkAndConsumeRateLimit,
   checkAndMarkViewDedupe,
   CREATE_ORDER_RATE_LIMIT,
+  isRateLimited,
+  ORDER_AUTH_FAIL_GLOBAL_RATE_LIMIT,
+  ORDER_AUTH_FAIL_RATE_LIMIT,
   PUBLIC_CONFIG_CACHE_TTL_SEC,
+  REPORT_GLOBAL_RATE_LIMIT,
+  REPORT_PER_GIFT_RATE_LIMIT,
+  SAVE_ORDER_RATE_LIMIT,
   TRACK_GLOBAL_RATE_LIMIT,
   TRACK_PER_CODE_RATE_LIMIT,
   UNLOCK_RATE_LIMIT,
   UPLOAD_PAYMENT_PROOF_RATE_LIMIT,
   UPLOAD_PHOTO_RATE_LIMIT,
   VIEW_DEDUPE_WINDOW_SEC,
+  VIEW_GLOBAL_RATE_LIMIT,
+  VIEW_PER_GIFT_RATE_LIMIT,
 } from "../src/core/ratelimit";
 
 type PutCall = { key: string; value: string; expirationInSeconds: number };
@@ -59,6 +67,16 @@ describe("konstanta rate limit & cache TTL", () => {
     expect(TRACK_PER_CODE_RATE_LIMIT).toEqual({ limit: 10, windowSec: 10 * 60 });
     expect(TRACK_GLOBAL_RATE_LIMIT).toEqual({ limit: 60, windowSec: 10 * 60 });
     expect(CHECK_SLUG_RATE_LIMIT).toEqual({ limit: 60, windowSec: 10 * 60 });
+    expect(ORDER_AUTH_FAIL_RATE_LIMIT).toEqual({ limit: 15, windowSec: 15 * 60 });
+    expect(ORDER_AUTH_FAIL_GLOBAL_RATE_LIMIT).toEqual({
+      limit: 120,
+      windowSec: 15 * 60,
+    });
+    expect(SAVE_ORDER_RATE_LIMIT).toEqual({ limit: 90, windowSec: 10 * 60 });
+    expect(VIEW_PER_GIFT_RATE_LIMIT).toEqual({ limit: 120, windowSec: 10 * 60 });
+    expect(VIEW_GLOBAL_RATE_LIMIT).toEqual({ limit: 600, windowSec: 10 * 60 });
+    expect(REPORT_GLOBAL_RATE_LIMIT).toEqual({ limit: 20, windowSec: 60 * 60 });
+    expect(REPORT_PER_GIFT_RATE_LIMIT).toEqual({ limit: 5, windowSec: 60 * 60 });
   });
 });
 
@@ -274,5 +292,88 @@ describe("checkAndMarkViewDedupe", () => {
     expect(putCalls).toHaveLength(1);
     expect(putCalls[0].key).toMatch(/^view:[A-Za-z0-9._:-]+:[A-Za-z0-9._:-]+$/);
     expect(putCalls[0].key.length).toBeLessThanOrEqual(200);
+  });
+});
+
+describe("atomic rate limit & isRateLimited", () => {
+  it("memanggil store.withLock tepat 1 kali saat atomic: true dan tidak memanggilnya tanpa atomic", () => {
+    const nowMs = 1_700_000_000_000;
+    const { store } = createMemoryCacheStore(() => nowMs);
+    const withLockSpy = vi.fn((fn: () => unknown) => fn());
+    const lockedStore: CacheStore = {
+      ...store,
+      withLock: <T>(fn: () => T): T => withLockSpy(fn) as T,
+    };
+
+    const nonAtomic = checkAndConsumeRateLimit(
+      lockedStore,
+      { key: "rl:plain", limit: 5, windowSec: 60 },
+      nowMs,
+    );
+    expect(nonAtomic.allowed).toBe(true);
+    expect(withLockSpy).not.toHaveBeenCalled();
+
+    const atomicRes = checkAndConsumeRateLimit(
+      lockedStore,
+      { key: "rl:atomic", limit: 5, windowSec: 60, atomic: true },
+      nowMs,
+    );
+    expect(atomicRes.allowed).toBe(true);
+    expect(withLockSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("isRateLimited hanya membaca cache (tanpa put), mengembalikan allowed: true saat belum penuh, dan allowed: false + retryAfterSec >= 1 saat count >= limit", () => {
+    let nowMs = 1_700_000_000_000;
+    const { store, putCalls } = createMemoryCacheStore(() => nowMs);
+    const rule = { key: "auth_fail:TW-ABCD2345", limit: 3, windowSec: 900 };
+
+    // Belum ada entri
+    const emptyPeek = isRateLimited(store, rule, nowMs);
+    expect(emptyPeek).toEqual({
+      allowed: true,
+      remaining: 3,
+      count: 0,
+      retryAfterSec: 0,
+    });
+    expect(putCalls).toHaveLength(0);
+
+    // Konsumsi 2 kali -> masih di bawah limit 3
+    checkAndConsumeRateLimit(store, rule, nowMs);
+    nowMs += 10_000;
+    checkAndConsumeRateLimit(store, rule, nowMs);
+    expect(putCalls).toHaveLength(2);
+
+    const partialPeek = isRateLimited(store, rule, nowMs);
+    expect(partialPeek).toEqual({
+      allowed: true,
+      remaining: 1,
+      count: 2,
+      retryAfterSec: 0,
+    });
+    expect(putCalls).toHaveLength(2);
+
+    // Konsumsi ke-3 -> mencapai limit
+    nowMs += 5_000;
+    checkAndConsumeRateLimit(store, rule, nowMs);
+    expect(putCalls).toHaveLength(3);
+
+    const blockedPeek = isRateLimited(store, rule, nowMs);
+    expect(blockedPeek.allowed).toBe(false);
+    expect(blockedPeek.remaining).toBe(0);
+    expect(blockedPeek.count).toBe(3);
+    expect(blockedPeek.retryAfterSec).toBeGreaterThanOrEqual(1);
+    expect(blockedPeek.retryAfterSec).toBe(885);
+    expect(putCalls).toHaveLength(3);
+
+    // Setelah jendela berakhir -> kembali allowed: true tanpa mutasi cache
+    nowMs += 900 * 1000;
+    const expiredPeek = isRateLimited(store, rule, nowMs);
+    expect(expiredPeek).toEqual({
+      allowed: true,
+      remaining: 3,
+      count: 0,
+      retryAfterSec: 0,
+    });
+    expect(putCalls).toHaveLength(3);
   });
 });

@@ -462,6 +462,95 @@ describe("Integrasi Layanan Apps Script (Fase 1 & Fase 2)", () => {
       const created = driveMod.getOrCreateRootFolder();
       expect(created.getName()).toBe("Temu Waktu Gift");
     });
+
+    it("getOrCreateRootFolder dan getOrCreateChildFolder melewati folder berstatus isTrashed() === true lalu memilih folder aktif atau membuat baru", async () => {
+      setupGasGlobals({ scriptProperties: {} });
+      const globalAny = globalThis as Record<string, unknown>;
+
+      const makeMockFolder = (id: string, name: string, trashed: boolean, children: Record<string, unknown[]> = {}) => {
+        const createdChildren: string[] = [];
+        return {
+          getId: () => id,
+          getName: () => name,
+          isTrashed: () => trashed,
+          getFoldersByName: vi.fn((childName: string) => {
+            const list = children[childName] ?? [];
+            let i = 0;
+            return {
+              hasNext: () => i < list.length,
+              next: () => list[i++],
+            };
+          }),
+          createFolder: vi.fn((childName: string) => {
+            createdChildren.push(childName);
+            return makeMockFolder(`new-${childName}`, childName, false);
+          }),
+          createFile: vi.fn(() => ({
+            getId: () => "new-file-id",
+            setSharing: vi.fn(),
+          })),
+          setSharing: vi.fn(),
+          createdChildren,
+        };
+      };
+
+      const trashedRoot = makeMockFolder("root-trashed", "Temu Waktu Gift", true);
+      const trashedOrderFolder = makeMockFolder("ord-trashed", "TW-TRASH01", true);
+      const activeOrderFolder = makeMockFolder("ord-active", "TW-TRASH01", false);
+      const trashedOrdersParent = makeMockFolder("orders-trashed", "orders", true);
+      const activeOrdersParent = makeMockFolder("orders-active", "orders", false, {
+        "TW-TRASH01": [trashedOrderFolder, activeOrderFolder],
+        "TW-ONLYTRASH": [trashedOrderFolder],
+      });
+      const activeRoot = makeMockFolder("root-active", "Temu Waktu Gift", false, {
+        orders: [trashedOrdersParent, activeOrdersParent],
+      });
+
+      const createFolderSpy = vi.fn(() => makeMockFolder("root-created", "Temu Waktu Gift", false));
+      let rootCandidates = [trashedRoot, activeRoot];
+      (globalAny.DriveApp as Record<string, unknown>).getFoldersByName = vi.fn(() => {
+        let i = 0;
+        return {
+          hasNext: () => i < rootCandidates.length,
+          next: () => rootCandidates[i++],
+        };
+      });
+      (globalAny.DriveApp as Record<string, unknown>).createFolder = createFolderSpy;
+
+      const driveMod = await import("../src/drive");
+
+      // Root: melewati trashedRoot dan memilih activeRoot
+      const pickedRoot = driveMod.getOrCreateRootFolder();
+      expect(pickedRoot.getId()).toBe("root-active");
+      expect(createFolderSpy).not.toHaveBeenCalled();
+
+      // Child: melewati trashedOrdersParent & trashedOrderFolder lalu memilih activeOrderFolder
+      const store = driveMod.createDriveOrderStore();
+      const savedActive = store.saveOrderPhoto({
+        orderCode: "TW-TRASH01",
+        filename: "foto.jpg",
+        mime: "image/jpeg",
+        bytes: new Uint8Array(VALID_JPEG_BYTES),
+      });
+      expect(savedActive.folderId).toBe("ord-active");
+      expect(activeOrdersParent.createFolder).not.toHaveBeenCalled();
+
+      // Child: bila hanya ada folder trashed, buat folder baru
+      const savedNew = store.saveOrderPhoto({
+        orderCode: "TW-ONLYTRASH",
+        filename: "foto2.jpg",
+        mime: "image/jpeg",
+        bytes: new Uint8Array(VALID_JPEG_BYTES),
+      });
+      expect(savedNew.folderId).toBe("new-TW-ONLYTRASH");
+      expect(activeOrdersParent.createFolder).toHaveBeenCalledWith("TW-ONLYTRASH");
+
+      // Root: bila hanya ada folder trashed, buat root baru
+      rootCandidates = [trashedRoot];
+      const createdRoot = driveMod.getOrCreateRootFolder();
+      expect(createdRoot.getId()).toBe("root-created");
+      expect(createFolderSpy).toHaveBeenCalledWith("Temu Waktu Gift");
+    });
   });
 
   describe("sheets.ts — createSheetsRepository & seedDemoBirthdayStoryGifts", () => {
@@ -930,6 +1019,31 @@ describe("Integrasi Layanan Apps Script (Fase 1 & Fase 2)", () => {
         "RATE_LIMITED: pesan internal palsu",
       );
     });
+
+    it("createGasCacheStore().withLock memakai LockService.getScriptLock().tryLock(3_000) + releaseLock() dan melempar SERVER_BUSY bila gagal", async () => {
+      const { lockObj } = setupGasGlobals({ lockAcquired: true });
+      const { createGasCacheStore } = await import("../src/Code");
+      const cache = createGasCacheStore();
+
+      expect(typeof cache.withLock).toBe("function");
+      const result = cache.withLock!(() => "ok-locked");
+      expect(result).toBe("ok-locked");
+      expect(lockObj.tryLock).toHaveBeenCalledWith(3_000);
+      expect(lockObj.releaseLock).toHaveBeenCalledTimes(1);
+
+      expect(() =>
+        cache.withLock!(() => {
+          throw new Error("boom");
+        }),
+      ).toThrow("boom");
+      expect(lockObj.releaseLock).toHaveBeenCalledTimes(2);
+
+      const busyEnv = setupGasGlobals({ lockAcquired: false });
+      const busyCache = createGasCacheStore();
+      expect(() => busyCache.withLock!(() => "unreachable")).toThrow("SERVER_BUSY");
+      expect(busyEnv.lockObj.tryLock).toHaveBeenCalledWith(3_000);
+      expect(busyEnv.lockObj.releaseLock).not.toHaveBeenCalled();
+    });
   });
 
   describe("turnstile.ts — verifyTurnstileToken & createTurnstileVerifier", () => {
@@ -1116,6 +1230,24 @@ describe("Integrasi Layanan Apps Script (Fase 1 & Fase 2)", () => {
         },
       });
       expect(() => drive.removeFilePermanently("any-id")).toThrow(/503/);
+    });
+
+    it("removeFilePermanently saat globalThis.Drive di-delete melempar Error('Drive Advanced Service belum aktif.') dan BUKAN ReferenceError", async () => {
+      setupGasGlobals();
+      delete (globalThis as Record<string, unknown>).Drive;
+      const { createDriveOrderStore } = await import("../src/drive");
+      const drive = createDriveOrderStore();
+
+      let caught: unknown;
+      try {
+        drive.removeFilePermanently("drv-123");
+      } catch (err) {
+        caught = err;
+      }
+
+      expect(caught).toBeInstanceOf(Error);
+      expect(caught).not.toBeInstanceOf(ReferenceError);
+      expect((caught as Error).message).toBe("Drive Advanced Service belum aktif.");
     });
   });
 

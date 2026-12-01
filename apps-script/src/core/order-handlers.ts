@@ -48,6 +48,10 @@ import {
   CHECK_SLUG_RATE_LIMIT,
   checkAndConsumeRateLimit,
   CREATE_ORDER_RATE_LIMIT,
+  isRateLimited,
+  ORDER_AUTH_FAIL_GLOBAL_RATE_LIMIT,
+  ORDER_AUTH_FAIL_RATE_LIMIT,
+  SAVE_ORDER_RATE_LIMIT,
   TRACK_GLOBAL_RATE_LIMIT,
   TRACK_PER_CODE_RATE_LIMIT,
   UPLOAD_PAYMENT_PROOF_RATE_LIMIT,
@@ -355,6 +359,23 @@ type AuthorizedOrderResult =
   | { ok: true; order: OrderFullRecord; secret: string; nowMs: number }
   | { ok: false; response: ApiResponse<never> };
 
+function recordOrderAuthFailure(
+  cache: CacheStore,
+  orderCode: string,
+  nowMs: number,
+): void {
+  checkAndConsumeRateLimit(
+    cache,
+    { key: `order_auth_fail:${orderCode}`, ...ORDER_AUTH_FAIL_RATE_LIMIT },
+    nowMs,
+  );
+  checkAndConsumeRateLimit(
+    cache,
+    { key: "order_auth_fail:global", ...ORDER_AUTH_FAIL_GLOBAL_RATE_LIMIT },
+    nowMs,
+  );
+}
+
 function authorizeOrderAccess(
   body: Record<string, unknown>,
   deps: OrderHandlerDeps,
@@ -365,6 +386,36 @@ function authorizeOrderAccess(
     return {
       ok: false,
       response: errorResponse("INVALID_INPUT", "Kode order tidak valid."),
+    };
+  }
+
+  const perOrderRl = isRateLimited(
+    deps.cache,
+    { key: `order_auth_fail:${orderCode}`, ...ORDER_AUTH_FAIL_RATE_LIMIT },
+    nowMs,
+  );
+  if (!perOrderRl.allowed) {
+    return {
+      ok: false,
+      response: errorResponse(
+        "RATE_LIMITED",
+        `Terlalu banyak percobaan otorisasi gagal untuk order ini. Coba lagi dalam ${perOrderRl.retryAfterSec} detik.`,
+      ),
+    };
+  }
+
+  const globalRl = isRateLimited(
+    deps.cache,
+    { key: "order_auth_fail:global", ...ORDER_AUTH_FAIL_GLOBAL_RATE_LIMIT },
+    nowMs,
+  );
+  if (!globalRl.allowed) {
+    return {
+      ok: false,
+      response: errorResponse(
+        "RATE_LIMITED",
+        `Terlalu banyak percobaan otorisasi gagal. Coba lagi dalam ${globalRl.retryAfterSec} detik.`,
+      ),
     };
   }
 
@@ -381,6 +432,7 @@ function authorizeOrderAccess(
 
   const token = extractTokenInput(body);
   if (token.length === 0) {
+    recordOrderAuthFailure(deps.cache, orderCode, nowMs);
     return {
       ok: false,
       response: errorResponse(
@@ -403,6 +455,7 @@ function authorizeOrderAccess(
       order.manageTokenHash.trim().length > 0 &&
       !verifyManageToken(secret, token, order.manageTokenHash)
     ) {
+      recordOrderAuthFailure(deps.cache, orderCode, nowMs);
       return {
         ok: false,
         response: errorResponse("FORBIDDEN", "Token kelola tidak sesuai."),
@@ -418,6 +471,7 @@ function authorizeOrderAccess(
     order.manageTokenHash.trim().length === 0 ||
     !verifyManageToken(secret, token, order.manageTokenHash)
   ) {
+    recordOrderAuthFailure(deps.cache, orderCode, nowMs);
     return {
       ok: false,
       response: errorResponse("FORBIDDEN", "Token kelola tidak sesuai."),
@@ -824,7 +878,7 @@ export function handleCreateOrder(
 
   const rl = checkAndConsumeRateLimit(
     deps.cache,
-    { key: "create_order:global", ...CREATE_ORDER_RATE_LIMIT },
+    { key: "create_order:global", ...CREATE_ORDER_RATE_LIMIT, atomic: true },
     nowMs,
   );
   if (!rl.allowed) {
@@ -1000,6 +1054,18 @@ export function handleSaveOrder(
     return errorResponse(
       "FORBIDDEN",
       "Order dengan status saat ini tidak dapat diubah.",
+    );
+  }
+
+  const rl = checkAndConsumeRateLimit(
+    deps.cache,
+    { key: `save_order:${order.orderCode}`, ...SAVE_ORDER_RATE_LIMIT },
+    nowMs,
+  );
+  if (!rl.allowed) {
+    return errorResponse(
+      "RATE_LIMITED",
+      `Terlalu banyak permintaan simpan. Coba lagi dalam ${rl.retryAfterSec} detik.`,
     );
   }
 

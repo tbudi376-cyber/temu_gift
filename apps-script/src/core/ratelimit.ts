@@ -1,6 +1,7 @@
 export type CacheStore = {
   get(key: string): string | null;
   put(key: string, value: string, expirationInSeconds: number): void;
+  withLock?: <T>(fn: () => T) => T;
 };
 
 export const UNLOCK_RATE_LIMIT = {
@@ -38,6 +39,41 @@ export const CHECK_SLUG_RATE_LIMIT = {
   windowSec: 10 * 60,
 } as const;
 
+export const ORDER_AUTH_FAIL_RATE_LIMIT = {
+  limit: 15,
+  windowSec: 15 * 60,
+} as const;
+
+export const ORDER_AUTH_FAIL_GLOBAL_RATE_LIMIT = {
+  limit: 120,
+  windowSec: 15 * 60,
+} as const;
+
+export const SAVE_ORDER_RATE_LIMIT = {
+  limit: 90,
+  windowSec: 10 * 60,
+} as const;
+
+export const VIEW_PER_GIFT_RATE_LIMIT = {
+  limit: 120,
+  windowSec: 10 * 60,
+} as const;
+
+export const VIEW_GLOBAL_RATE_LIMIT = {
+  limit: 600,
+  windowSec: 10 * 60,
+} as const;
+
+export const REPORT_GLOBAL_RATE_LIMIT = {
+  limit: 20,
+  windowSec: 60 * 60,
+} as const;
+
+export const REPORT_PER_GIFT_RATE_LIMIT = {
+  limit: 5,
+  windowSec: 60 * 60,
+} as const;
+
 export const VIEW_DEDUPE_WINDOW_SEC = 30 * 60;
 export const PUBLIC_CONFIG_CACHE_TTL_SEC = 5 * 60;
 
@@ -48,6 +84,7 @@ export type RateLimitRule = {
   key: string;
   limit: number;
   windowSec: number;
+  atomic?: boolean;
 };
 
 export type RateLimitResult = {
@@ -114,6 +151,83 @@ function sanitizeCacheSegment(raw: string): string {
     .slice(0, MAX_CACHE_SEGMENT_LEN);
 }
 
+type EvaluatedRateLimitState =
+  | { kind: "fresh" }
+  | {
+      kind: "active";
+      count: number;
+      windowStartMs: number;
+      remainingWindowMs: number;
+    };
+
+function evaluateRateLimitState(
+  store: CacheStore,
+  rule: RateLimitRule,
+  nowMs: number,
+): EvaluatedRateLimitState {
+  const windowMs = Math.max(0, rule.windowSec) * 1000;
+  const existing = parseRateLimitRecord(store.get(rule.key));
+  const isActiveWindow =
+    existing !== null &&
+    nowMs >= existing.windowStartMs &&
+    nowMs - existing.windowStartMs < windowMs;
+
+  if (!isActiveWindow) {
+    return { kind: "fresh" };
+  }
+
+  return {
+    kind: "active",
+    count: existing.count,
+    windowStartMs: existing.windowStartMs,
+    remainingWindowMs: existing.windowStartMs + windowMs - nowMs,
+  };
+}
+
+/**
+ * Memeriksa status rate limit secara read-only tanpa menambah penghitung di cache.
+ */
+export function isRateLimited(
+  store: CacheStore,
+  rule: RateLimitRule,
+  nowMs = Date.now(),
+): RateLimitResult {
+  if (rule.limit <= 0) {
+    return {
+      allowed: false,
+      remaining: 0,
+      count: 0,
+      retryAfterSec: clampCacheTtlSec(rule.windowSec),
+    };
+  }
+
+  const state = evaluateRateLimitState(store, rule, nowMs);
+  if (state.kind === "fresh") {
+    return {
+      allowed: true,
+      remaining: rule.limit,
+      count: 0,
+      retryAfterSec: 0,
+    };
+  }
+
+  if (state.count >= rule.limit) {
+    return {
+      allowed: false,
+      remaining: 0,
+      count: state.count,
+      retryAfterSec: Math.max(1, Math.ceil(state.remainingWindowMs / 1000)),
+    };
+  }
+
+  return {
+    allowed: true,
+    remaining: Math.max(0, rule.limit - state.count),
+    count: state.count,
+    retryAfterSec: 0,
+  };
+}
+
 export function checkAndConsumeRateLimit(
   store: CacheStore,
   rule: RateLimitRule,
@@ -128,52 +242,51 @@ export function checkAndConsumeRateLimit(
     };
   }
 
-  const windowMs = Math.max(0, rule.windowSec) * 1000;
-  const existing = parseRateLimitRecord(store.get(rule.key));
-  const isActiveWindow =
-    existing !== null &&
-    nowMs >= existing.windowStartMs &&
-    nowMs - existing.windowStartMs < windowMs;
+  const consume = (): RateLimitResult => {
+    const state = evaluateRateLimitState(store, rule, nowMs);
+    if (state.kind === "fresh") {
+      const fresh: RateLimitRecord = { count: 1, windowStartMs: nowMs };
+      store.put(rule.key, JSON.stringify(fresh), clampCacheTtlSec(rule.windowSec));
+      return {
+        allowed: true,
+        remaining: Math.max(0, rule.limit - 1),
+        count: 1,
+        retryAfterSec: 0,
+      };
+    }
 
-  if (!isActiveWindow) {
-    const fresh: RateLimitRecord = { count: 1, windowStartMs: nowMs };
-    store.put(rule.key, JSON.stringify(fresh), clampCacheTtlSec(rule.windowSec));
+    if (state.count >= rule.limit) {
+      return {
+        allowed: false,
+        remaining: 0,
+        count: state.count,
+        retryAfterSec: Math.max(1, Math.ceil(state.remainingWindowMs / 1000)),
+      };
+    }
+
+    const nextCount = state.count + 1;
+    const updated: RateLimitRecord = {
+      count: nextCount,
+      windowStartMs: state.windowStartMs,
+    };
+    store.put(
+      rule.key,
+      JSON.stringify(updated),
+      clampCacheTtlSec(state.remainingWindowMs / 1000),
+    );
+
     return {
       allowed: true,
-      remaining: Math.max(0, rule.limit - 1),
-      count: 1,
+      remaining: Math.max(0, rule.limit - nextCount),
+      count: nextCount,
       retryAfterSec: 0,
     };
-  }
-
-  const remainingWindowMs = existing.windowStartMs + windowMs - nowMs;
-
-  if (existing.count >= rule.limit) {
-    return {
-      allowed: false,
-      remaining: 0,
-      count: existing.count,
-      retryAfterSec: Math.max(1, Math.ceil(remainingWindowMs / 1000)),
-    };
-  }
-
-  const nextCount = existing.count + 1;
-  const updated: RateLimitRecord = {
-    count: nextCount,
-    windowStartMs: existing.windowStartMs,
   };
-  store.put(
-    rule.key,
-    JSON.stringify(updated),
-    clampCacheTtlSec(remainingWindowMs / 1000),
-  );
 
-  return {
-    allowed: true,
-    remaining: Math.max(0, rule.limit - nextCount),
-    count: nextCount,
-    retryAfterSec: 0,
-  };
+  if (rule.atomic && typeof store.withLock === "function") {
+    return store.withLock(consume);
+  }
+  return consume();
 }
 
 export function checkAndMarkViewDedupe(
