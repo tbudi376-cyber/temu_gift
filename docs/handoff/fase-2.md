@@ -1,17 +1,20 @@
 # Handoff Fase 2 — Alur Order
 
-**Tanggal:** 30 November 2026
-**Status:** Implementasi Fase 2 selesai pada branch `fase-2` (bercabang dari `master` di `5b0cc12`). Seluruh gerbang verifikasi lokal (`apps-script` Vitest 230/230 + `tsc` + `esbuild`; frontend `eslint` + `tsc` + Vitest 68/68 + `next build --webpack` 10/10 rute), evaluasi UI `impeccable onboard` & `impeccable audit`, Final Whole-Branch Code Review (`Approved`), dan Audit Keamanan read-only (§D) beserta perbaikan seluruh temuan Critical (`CRIT-1`), High (`HIGH-1`), Medium (`MED-3`), dan Low (`LOW-1..4`) **LULUS**. `clasp push` dan integrasi branch (`merge`/`push`) ditahan menunggu konfirmasi pemilik.
+**Tanggal:** 1 Desember 2026
+**Status:** Fase 2 selesai pada branch `fase-2` (bercabang dari `master` di `5b0cc12`, tetap di `fase-2` sesuai pilihan Opsi 1 pemilik). Seluruh gerbang verifikasi lokal (`apps-script` Vitest 233/233 + `tsc` + `esbuild`; frontend `eslint` + `tsc` + Vitest 68/68 + `next build --webpack` 10/10 rute), `impeccable onboard` & `audit`, Final Whole-Branch Code Review (`Approved`), Audit Keamanan read-only (§D) + perbaikan temuan Critical/High/Medium#3/Low, deploy live Apps Script **`@9`**, uji live E2E 28 langkah pada Sheet uji, dan deploy preview Cloudflare Pages **`fase-2`** **LULUS**.
 
 ---
 
 ## Ringkasan Pencapaian & Referensi Artefak
 
-- **Rencana & Keputusan:** [docs/plans/fase-2.md](file:///sdcard/temu_gift/docs/plans/fase-2.md), [docs/DECISIONS.md](file:///sdcard/temu_gift/docs/DECISIONS.md) (termasuk penutupan #3 konflik `/pesan/sukses` vs `/pesan/[templateId]` dan keputusan keamanan Fase 2).
+- **Deployment Live & Preview:**
+  - Apps Script Web App aktif: **`@9`** (`AKfycbyuFIYLDCR79NXDebQ8ghODXKYHnKh0G7QEs7tkPDgEZXJGNEcR5F36AKY4sL46MTKIhg`)
+  - Preview Cloudflare Pages (`fase-2`): `https://fase-2.temu-waktu-gift-spike.pages.dev` (mengarah ke `@9`)
+- **Rencana & Keputusan:** [docs/plans/fase-2.md](file:///sdcard/temu_gift/docs/plans/fase-2.md), [docs/DECISIONS.md](file:///sdcard/temu_gift/docs/DECISIONS.md) (termasuk penutupan #3 konflik `/pesan/sukses` vs `/pesan/[templateId]`, keputusan keamanan Fase 2, dan tabel hasil uji live `@9`).
 - **Hardening Minor Fase 1 (Task 0):** [apps-script/src/Code.ts](file:///sdcard/temu_gift/apps-script/src/Code.ts), [apps-script/src/core/handlers.ts](file:///sdcard/temu_gift/apps-script/src/core/handlers.ts), [apps-script/src/core/status.ts](file:///sdcard/temu_gift/apps-script/src/core/status.ts), [apps-script/src/core/tokens.ts](file:///sdcard/temu_gift/apps-script/src/core/tokens.ts).
 - **Backend Apps Script Fase 2 (`apps-script/`, 15 file / 230 tes Vitest lulus):**
   - Modul murni `core/`: [slug.ts](file:///sdcard/temu_gift/apps-script/src/core/slug.ts), [media.ts](file:///sdcard/temu_gift/apps-script/src/core/media.ts) (dekoder base64 murni + validasi magic bytes JPEG/PNG/WebP + kuota per template), [order-validation.ts](file:///sdcard/temu_gift/apps-script/src/core/order-validation.ts) (termasuk proteksi formula injection), [order-handlers.ts](file:///sdcard/temu_gift/apps-script/src/core/order-handlers.ts) (10 action Fase 2 dengan DI, validasi ketat `awaiting_payment` & `uploadPaymentProof`, pengosongan `customSlug: ""`, tabrakan slug demo, proteksi kode demo `TW-DEMO0001`/`TW-DEMO0002`, zero-leak `track`), [schema.ts](file:///sdcard/temu_gift/apps-script/src/core/schema.ts) (`sanitizeCellForSheet`), [ratelimit.ts](file:///sdcard/temu_gift/apps-script/src/core/ratelimit.ts).
-  - Layanan GAS: [turnstile.ts](file:///sdcard/temu_gift/apps-script/src/turnstile.ts), [drive.ts](file:///sdcard/temu_gift/apps-script/src/drive.ts) (`orders/<orderCode>` `ANYONE_WITH_LINK` `VIEW`, `payment-proofs/` `PRIVATE` `NONE`, `Drive.Files.remove`), [sheets.ts](file:///sdcard/temu_gift/apps-script/src/sheets.ts) (batch `getValues`/`setValues`, `LockService` dengan penjagaan atomik `CONFLICT_STATUS`/`CONFLICT_SLUG`/`QUOTA_EXCEEDED`), [Code.ts](file:///sdcard/temu_gift/apps-script/src/Code.ts) (`phase: 2`, router 15 action).
+  - Layanan GAS: [turnstile.ts](file:///sdcard/temu_gift/apps-script/src/turnstile.ts), [drive.ts](file:///sdcard/temu_gift/apps-script/src/drive.ts) (`orders/<orderCode>` `ANYONE_WITH_LINK` `VIEW`, `payment-proofs/` `PRIVATE` `NONE`, `Drive.Files.remove`), [sheets.ts](file:///sdcard/temu_gift/apps-script/src/sheets.ts) (batch `getValues`/`setValues`, `LockService` dengan penjagaan atomik `CONFLICT_STATUS`/`CONFLICT_SLUG`/`QUOTA_EXCEEDED`, serta helper editor `cleanupLiveTestOrders`), [Code.ts](file:///sdcard/temu_gift/apps-script/src/Code.ts) (`phase: 2`, router 15 action).
 - **Frontend Next.js 16 Static Export (`6 file / 68 tes Vitest lulus`, `next build --webpack` 10/10 rute):**
   - Kontrak & utilitas: [lib/api/types.ts](file:///sdcard/temu_gift/lib/api/types.ts), [lib/api/gas.ts](file:///sdcard/temu_gift/lib/api/gas.ts), [lib/slug.ts](file:///sdcard/temu_gift/lib/slug.ts), [lib/image.ts](file:///sdcard/temu_gift/lib/image.ts) (`browser-image-compression`, `useWebWorker: false`), [lib/order-schema.ts](file:///sdcard/temu_gift/lib/order-schema.ts).
   - Template `formSteps`: [templates/types.ts](file:///sdcard/temu_gift/templates/types.ts), [templates/birthday-story/index.ts](file:///sdcard/temu_gift/templates/birthday-story/index.ts) (6 langkah, `createEmptyContent`, `maxPhotos: 12`, siap dipakai ulang mode `admin` di Fase 3).
@@ -22,15 +25,15 @@
 
 ## Hal yang Belum Selesai / Tindak Lanjut Segera
 
-1. **Konfirmasi pemilik untuk deploy live (`clasp push`) & uji Sheet nyata:**
-   - Jalankan `clasp push` + deploy Web App versi baru, lalu uji end-to-end nyata `createOrder` → `saveOrder` → `uploadPhoto` (6–12 foto) → `getPreview` → `submitOrder` → `uploadPaymentProof` → `track` di Sheet uji, verifikasi folder `payment-proofs/` tidak bisa dibuka publik (incognito), dan bersihkan data uji.
-   - Uji manual di perangkat nyata (Android Chrome, WhatsApp in-app browser, iOS Safari): alur wizard 6 foto (< 10 menit), refresh tanpa kehilangan draf, fallback `onError` QRIS, iOS safe-area modal, dan `prefers-reduced-motion`.
+1. **Pembersihan 1 order sisa uji live (`TW-EX88RM6K`) & uji manual perangkat nyata oleh pemilik:**
+   - Foto uji (`ast_kghet5h3ru3c`) sudah terhapus permanen lewat `deletePhoto`. Karena `clasp run` mengembalikan `Error code NOT_FOUND` (proyek Apps Script standar belum memakai Standard GCP Project), 1 baris uji `TW-EX88RM6K` + 1 file bukti bayar PNG 68-byte di folder privat `payment-proofs/` dapat dibersihkan lewat Apps Script Editor dengan menjalankan `cleanupLiveTestOrders(["TW-EX88RM6K"])` (atau sekalian setelah Anda selesai mencoba order baru di HP).
+   - Buka `https://fase-2.temu-waktu-gift-spike.pages.dev/pesan/birthday-story`, coba alur lengkap di HP (Android Chrome, WhatsApp in-app browser, iOS Safari): isi draf + unggah 6 foto, refresh halaman, lihat `/pesan/sukses` + salin/Simpan ke WhatsApp, buka `/kelola`, cek `/preview` ber-watermark, unggah bukti bayar, cek `/lacak`, dan pastikan folder `payment-proofs/` di Google Drive tidak dapat dibuka secara incognito.
 2. **Temuan Audit Keamanan Medium & Minor yang Aman Ditunda ke Fase 3 / Fase 5:**
    - `[MED-1]` Rate limit atomik (`LockService` singkat pada `unlock`/`createOrder`) + rate limit kegagalan auth pada `authorizeOrderAccess` dan rate limit pada `handleView`/`handleSaveOrder` (cocok digarap saat hardening Fase 3/5).
    - `[MED-2]` Tunda pemanggilan `createOrder` dari auto-mount `/pesan/birthday-story` hingga interaksi pertama pembeli, serta pasang widget Turnstile + whitelist CSP `https://challenges.cloudflare.com` sebelum mengisi `TURNSTILE_SECRET` (pra-rilis / Fase 5).
    - Minor dari review Task 5: `typeof Drive === "undefined"` guard dan filter `!candidate.isTrashed()` di `apps-script/src/drive.ts` (penting sebelum fitur hapus permanen & cron di Fase 3).
    - Minor dari review Task 6 & 9: tambah unit test khusus `lib/image.ts` & `lib/api/gas.ts`; pertimbangkan memecah sub-komponen internal `DynamicForm.tsx` saat menambah template ke-2 di Fase 4.
-3. **Integrasi Branch:** Branch `fase-2` belum di-merge atau di-push ke `master` (menunggu pilihan pemilik).
+3. **Integrasi Branch (Opsi 1 aktif):** Tetap di branch `fase-2` hingga uji HP selesai sebelum merge ke `master`.
 
 ---
 

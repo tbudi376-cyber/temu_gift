@@ -126,8 +126,28 @@ Lingkungan uji:
 7. **Penguatan Clickjacking di `public/_headers`**
    - **Keputusan:** Menambahkan `X-Frame-Options: DENY` serta `frame-ancestors 'none'; object-src 'none'` pada CSP di `public/_headers`, serta `X-Robots-Tag: noindex, nofollow` pada `/pesan` dan `/pesan/*`.
 
-### Ringkasan Verifikasi Lokal Fase 2 (Commit `e659176`)
+### Ringkasan Verifikasi Lokal & Uji Live Fase 2 (`@9` & Cloudflare Pages `fase-2`)
 
-- **Apps Script (`$HOME/.cache/temu_gift-exec/apps-script`):** `npm run test` **15 file / 230 tes LULUS**, `npm run typecheck` bersih, `npm run build` menghasilkan `dist/Code.js` + `dist/appsscript.json`.
-- **Frontend (`$HOME/.cache/temu_gift-exec`):** `npm run lint` 0 error/warning, `npx tsc --noEmit` 0 error, `npm run test` **6 file / 68 tes LULUS**, `next build --webpack` (`@next/swc-wasm-nodejs`) **10/10 rute statis LULUS** (`out/pesan/sukses.html` & `out/pesan/birthday-story.html` keduanya ada tanpa konflik; 0 Google Fonts CDN; 0 GSAP; 0 `dangerouslySetInnerHTML`).
-- **Deploy live (`clasp push`) & uji Sheet nyata:** Ditahan menunggu konfirmasi eksplisit pemilik sesuai instruksi Fase 2.
+- **Apps Script (`$HOME/.cache/temu_gift-exec/apps-script`):** `npm run test` **15 file / 233 tes LULUS** (termasuk helper editor `cleanupLiveTestOrders`), `npm run typecheck` bersih, `npm run build` menghasilkan `dist/Code.js` + `dist/appsscript.json`.
+- **Frontend (`$HOME/.cache/temu_gift-exec`):** `npm run lint` 0 error/warning, `npx tsc --noEmit` 0 error, `npm run test` **6 file / 68 tes LULUS**, `next build --webpack` (`@next/swc-wasm-nodejs`) dengan `NEXT_PUBLIC_API_URL` mengarah ke `@9` menghasilkan **10/10 rute statis LULUS** (`out/pesan/sukses.html` & `out/pesan/birthday-story.html` keduanya ada tanpa konflik; 0 Google Fonts CDN; 0 GSAP; 0 `dangerouslySetInnerHTML`).
+
+Lingkungan uji live (1 Desember 2026):
+- **Backend API:** Google Apps Script Web App deployment **`@9`** (`AKfycbyuFIYLDCR79NXDebQ8ghODXKYHnKh0G7QEs7tkPDgEZXJGNEcR5F36AKY4sL46MTKIhg`, commit `58ee1b9`)
+- **Frontend Preview:** `https://fase-2.temu-waktu-gift-spike.pages.dev` (`https://2645654e.temu-waktu-gift-spike.pages.dev`, Cloudflare Pages, branch `fase-2`)
+
+| Uji Live | Hasil | Bukti & Angka Terukur |
+|---|---|---|
+| **`GET ?action=ping` & `POST ping`** | **LULUS** | `GET`: `3143 ms`, `phase: 2, serverMs: 0`. `POST`: `1571 ms`, `phase: 2, serverMs: 2`. |
+| **Regresi Fase 1 (`getPublicConfig` & `getGift`)** | **LULUS** | `getPublicConfig`: `2949 ms`, `priceIdr: 35000`; `demo-sari-bimo`: `4097 ms` (`locked: false`); `demo-sari-kunci`: `3243 ms` (`locked: true`, 0 bocor). |
+| **`createOrder` (honeypot vs valid)** | **LULUS** | Honeypot `website`: `3771 ms`, ditolak `INVALID_INPUT`. Valid: `4586 ms`, `orderCode: TW-EX88RM6K`, `status: "draft"`, `draftExpiresAt` +7 hari (`2026-12-08`). |
+| **`getOrder` (token salah / kode demo / valid)** | **LULUS** | Token salah: `3291 ms`, `FORBIDDEN`. `TW-DEMO0001`: `1966 ms`, `INVALID_INPUT`. Token valid: `1978 ms`, `status: "draft", canEdit: true` (0 hash bocor). |
+| **`checkSlugAvailability` (demo & baru)** | **LULUS** | `demo-sari-bimo`: `2977 ms`, `available: false`. `uji-fase2-ex88`: `3884 ms`, `available: true`. |
+| **`saveOrder` (formula injection, draf, kosongkan slug)** | **LULUS** | `buyerName: "=Gifts!D2"`: `3102 ms`, `INVALID_INPUT`. Simpan draf + slug + sandi: `3934 ms`, `hasPassword: true`. Kosongkan `customSlug: ""`: `4893 ms`, `customSlug: ""`. |
+| **`uploadPhoto` (magic bytes palsu vs PNG + thumbnail)** | **LULUS** | SVG diklaim `image/jpeg`: `3995 ms`, `INVALID_INPUT`. PNG valid: `11672 ms`, `assetId: ast_kghet5h3ru3c`, `drive.google.com/thumbnail?id=...&sz=w1600` mengembalikan `HTTP 200`. |
+| **`getPreview` & `deletePhoto`** | **LULUS** | `getPreview`: `2660 ms`, `photoCount: 1` + `photoUrls` utuh. `deletePhoto`: `4507 ms`, `deleted: true` (foto uji dihapus permanen via `Drive.Files.remove`). |
+| **`submitOrder` (tanpa syarat vs setuju)** | **LULUS** | `acceptedTerms: false`: `2121 ms`, `INVALID_INPUT`. `acceptedTerms: true`: `3943 ms`, `status: "awaiting_payment"`. |
+| **`saveOrder` ketat saat `awaiting_payment`** | **LULUS** | Mengosongkan `recipient.name`: `2549 ms`, ditolak `INVALID_INPUT`. |
+| **`uploadPaymentProof` & penguncian pasca-`in_review`** | **LULUS** | Magic bytes palsu: `2861 ms`, `INVALID_INPUT`. PNG valid: `10664 ms`, `status: "in_review"` (tanpa mengembalikan `driveFileId`). `getOrder` pasca-`in_review`: `3783 ms`, `canEdit: false, hasPaymentProof: true`. `saveOrder`: `2318 ms`, `FORBIDDEN`. |
+| **`track` (`TW-EX88RM6K` & `TW-DEMO0001`)** | **LULUS (0 BOCOR)** | `TW-EX88RM6K`: `2639 ms`, hanya mengembalikan status & cap waktu (`0` konten/PII/slug/`publicId`/`rejectReason`). `TW-DEMO0001`: `1557 ms`, `INVALID_INPUT`. |
+| **Pembersihan data uji (`TW-EX88RM6K`)** | **PARSIAL** | Foto uji (`ast_kghet5h3ru3c`) terhapus permanen via `deletePhoto`. Eksekusi jarak jauh `clasp run cleanupLiveTestOrders` gagal dengan `Error code NOT_FOUND` (proyek Apps Script standar belum terhubung Standard GCP Project untuk Execution API), sehingga 1 baris `TW-EX88RM6K` (`in_review`) + 1 berkas PNG uji 68-byte di folder privat `payment-proofs/` tersisa dan siap dibersihkan 1 klik lewat editor Apps Script: `cleanupLiveTestOrders(["TW-EX88RM6K"])`. |
+| **Cloudflare Pages Preview (`fase-2`)** | **LULUS (`HTTP/2 200`)** | `/`, `/demo/birthday-story`, `/pesan/birthday-story`, `/pesan/sukses`, `/kelola/TW-TEST2345`, `/preview/TW-TEST2345`, `/lacak/TW-TEST2345`, dan `/g/demo-sari-bimo` seluruhnya mengembalikan `HTTP/2 200`, `x-frame-options: DENY`, CSP `frame-ancestors 'none'; object-src 'none'`, serta `x-robots-tag: noindex, nofollow` pada seluruh rute privat. |
