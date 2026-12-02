@@ -151,3 +151,41 @@ Lingkungan uji live (1 Desember 2026):
 | **`track` (`TW-EX88RM6K` & `TW-DEMO0001`)** | **LULUS (0 BOCOR)** | `TW-EX88RM6K`: `2639 ms`, hanya mengembalikan status & cap waktu (`0` konten/PII/slug/`publicId`/`rejectReason`). `TW-DEMO0001`: `1557 ms`, `INVALID_INPUT`. |
 | **Pembersihan data uji (`TW-EX88RM6K`)** | **PARSIAL** | Foto uji (`ast_kghet5h3ru3c`) terhapus permanen via `deletePhoto`. Eksekusi jarak jauh `clasp run cleanupLiveTestOrders` gagal dengan `Error code NOT_FOUND` (proyek Apps Script standar belum terhubung Standard GCP Project untuk Execution API), sehingga 1 baris `TW-EX88RM6K` (`in_review`) + 1 berkas PNG uji 68-byte di folder privat `payment-proofs/` tersisa dan siap dibersihkan 1 klik lewat editor Apps Script: `cleanupLiveTestOrders(["TW-EX88RM6K"])`. |
 | **Cloudflare Pages Preview (`fase-2`)** | **LULUS (`HTTP/2 200`)** | `/`, `/demo/birthday-story`, `/pesan/birthday-story`, `/pesan/sukses`, `/kelola/TW-TEST2345`, `/preview/TW-TEST2345`, `/lacak/TW-TEST2345`, dan `/g/demo-sari-bimo` seluruhnya mengembalikan `HTTP/2 200`, `x-frame-options: DENY`, CSP `frame-ancestors 'none'; object-src 'none'`, serta `x-robots-tag: noindex, nofollow` pada seluruh rute privat. |
+
+---
+
+## Fase 3 — Keputusan Teknis & Hasil Verifikasi Lokal (2 Desember 2026)
+
+1. **Penguatan Rate Limit Atomik & Urutan Kunci (`[MED-1]`)**
+   - **Konteks:** `CacheService` tidak menyediakan operasi increment atomik bawaan, sementara `LockService` bersifat per-script sehingga kunci bersarang (`withLock` di dalam `withScriptLock`) dapat melepas lock lebih awal.
+   - **Keputusan:** `createGasCacheStore()` di `apps-script/src/Code.ts` mengekspos `withLock(fn)` memakai `LockService.getScriptLock()` (timeout 3 detik) secara berurutan **sebelum** panggilan `sheets.ts` `withScriptLock` (tidak pernah bersarang). `recordOrderAuthFailure` menggunakan `atomic: true` untuk `order_auth_fail:<orderCode>` dan `order_auth_fail:global` dan ikut dipanggil saat `findOrderByCode` mengembalikan `null` pada jalur token pembeli; `handleView`, `handleSaveOrder`, dan `handleReport` (beserta `sanitizeCacheSegment`) menerapkan pembatasan laju atomik sebelum masuk ke repositori Sheets.
+   - **Penundaan `[MED-2]`:** Penambahan widget Turnstile + penundaan `createOrder` tetap ditunda ke Fase 5 sesuai batas lingkup Fase 3.
+2. **Keamanan Drive Guard & Rekonsiliasi Yatim Non-Destruktif**
+   - **Keputusan:** `removeFilePermanently` di `apps-script/src/drive.ts` menjaga `typeof Drive === "undefined"`, seluruh pencarian folder/inventaris menapis `!candidate.isTrashed()`, dan `getProtectedDriveFolderIds` + `reconcileOrphanDriveFilesCore` tidak pernah menargetkan folder root `Temu Waktu Gift`, `DRIVE_ROOT_FOLDER_ID`, `orders`, atau `payment-proofs` untuk dihapus (serta melindungi folder induk `order_folder` yang masih dirujuk order aktif atau memiliki foto anak yang masih bertahan/gagal terhapus).
+3. **`onOpen()` Murni UI (`apps-script/src/admin.ts`)**
+   - **Keputusan:** `onOpen()` hanya membangun menu **"Temu Waktu"** lewat `SpreadsheetApp.getUi()` tanpa menyentuh `PropertiesService`, `DriveApp`, `Session`, maupun `LockService` (terverifikasi lewat unit test dengan objek global tersebut dihapus), sehingga simple trigger aman sebelum otorisasi menu manual pertama kali.
+4. **Tanda Tangan Admin (`?a=`), `SITE_URL`, dan Tautan Bukti Bayar Privat (`RichTextValue`)**
+   - **Keputusan:** `ADMIN_SECRET` wajib minimal 16 karakter (`MIN_ADMIN_SECRET_LENGTH = 16`, tanpa fallback hardcoded) dengan verifikasi `timingSafeEqual` pada `HMAC-SHA256(ADMIN_SECRET, orderCode)`. `normalizeSiteBaseUrl` hanya mengizinkan skema `https://` / `http://`. Kolom `payment_proof_file_id` ditulis ulang sebagai `RichTextValue` tautan Drive privat (`https://drive.google.com/file/d/.../view`) di dalam `withScriptLock` segera setelah `setValues`. Di frontend (`/kelola` & `/preview`), `?a=` mengaktifkan `DynamicForm mode="admin"` yang melewati validasi bidang `privasi-kirim` dan syarat pembeli, sementara `?a=` ditolak `FORBIDDEN` pada `submitOrder` dan `uploadPaymentProof`.
+5. **Cron Harian Idempoten & Pelaporan Publik (`report`)**
+   - **Keputusan:** `runDailyMaintenance` (`apps-script/src/cron.ts` + `core/cron-logic.ts`) menjalankan 3 langkah FR-F1 per batch (`batchLimit = 50`) dengan batas aman waktu eksekusi `< 5 menit` (`270_000 ms`) serta helper idempoten `installOrCheckDailyCronTrigger`. Tab `Reports` diisi melalui `action: "report"` dengan 6 kategori alasan, validasi awalan formula, honeypot ganda, rate limit atomik per-gift & global, dan tombol kecil `"Laporkan"` (`ReportDialog.tsx`) pada `/g` setelah terbuka (menggunakan deteksi crawler mesin pencari yang tidak memblokir preview WhatsApp).
+
+### Ringkasan Verifikasi Lokal, Audit, Review & Arsitektur Fase 3 (Commit `06bb6db`)
+
+- **Apps Script (`$HOME/.cache/temu_gift-exec/apps-script`):**
+  - `npm run test`: **19 file / 325 tes LULUS** (termasuk `admin-actions`, `cron-logic`, `reconcile`, `report-handler`, `tokens`, `order-handlers`, `handlers`, `services`).
+  - `npm run typecheck` (`tsc --noEmit`): **LULUS (0 error)**.
+  - `npm run build` (`node build.mjs`): **LULUS** -> `dist/Code.js` (18 fungsi global terekspor) + `dist/appsscript.json`.
+- **Frontend (`$HOME/.cache/temu_gift-exec`):**
+  - `npm run lint` (`eslint`): **LULUS (0 error / 0 warning)**.
+  - `npx tsc --noEmit`: **LULUS (0 error)**.
+  - `npm run test`: **8 file / 78 tes LULUS** (termasuk `gas-api.test.ts` & `report-reasons.test.ts`).
+  - `NEXT_TEST_WASM_DIR="$HOME/.cache/temu_gift-exec/node_modules/@next/swc-wasm-nodejs" npx next build --webpack`: **LULUS (10/10 rute statis)**.
+  - Invarian `out/` & sumber: `0` `ADMIN_SECRET`, `0` `HMAC_SECRET`, `0` Google Fonts CDN, `0` `gsap`, `0` `dangerouslySetInnerHTML`.
+- **Code Review (`master..06bb6db`):**
+  - Whole-branch review (`master..cd49817`) + scoped re-review fix wave (`cd49817..06bb6db`): **Approved / Ready to merge: Yes** (0 Critical, 0 Important).
+- **Audit Keamanan Read-Only (`docs/ANTIGRAVITY_PROMPTS.md` §D):**
+  - **0 Critical, 0 High**; 1 temuan Medium yang dapat ditindaklanjuti (**`[MED-1]`** — throttling gagal otorisasi saat probing `orderCode` tidak dikenal + `atomic: true` pada `recordOrderAuthFailure`) **telah ditutup pada `06bb6db`**; `[MED-2]` tetap ditunda ke Fase 5; 4 temuan **Low** (`LOW-1`..`LOW-4`) dicatat di `docs/handoff/fase-3.md`.
+- **Checkpoint Arsitektur (`improve-codebase-architecture`):**
+  - Laporan visual sementara dibuat di `/data/user/0/com.agy/files/usr/tmp/architecture-review-fase3.html`.
+  - 4 kandidat pendalaman diidentifikasi: (1) **Strong [Top Recommendation]:** *Persistence & Batch-Mutation Seam* (`sheets.ts` / `AdminRepository` / `OrderRepository`), (2) **Strong:** *Frontend Order Session, Credential & Mode Seam* (`kelola`, `preview`, `OrderWizardClient`, `DynamicForm`), (3) **Worth exploring:** *Apps Script Request Guard, Auth & Action Dispatch* (`Code.ts`, `order-handlers.ts`, `report-handler.ts`), (4) **Speculative:** *Shared Pure Domain Validation Seam* (`apps-script/src/core/` vs `lib/`).
+- **Deploy Live (`clasp push`):** Sengaja **ditahan** menunggu konfirmasi pemilik setelah mengisi Script Properties `ADMIN_SECRET` dan `SITE_URL`.
