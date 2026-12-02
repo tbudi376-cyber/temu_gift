@@ -34,7 +34,7 @@ await build({
       "function runDailyMaintenance() { return __TemuWaktuApp.runDailyMaintenance(); }",
       "function installOrCheckDailyCronTrigger() { return __TemuWaktuApp.installOrCheckDailyCronTrigger(); }",
       "function runDriveReconciliationCheck() { return __TemuWaktuApp.runDriveReconciliationCheck(); }",
-      "function cleanupOrphanDriveFiles() { return __TemuWaktuApp.cleanupOrphanDriveFiles(); }",
+      "function cleanupOrphanDriveFiles(opts) { return __TemuWaktuApp.cleanupOrphanDriveFiles(opts); }",
     ].join("\n"),
   },
 });

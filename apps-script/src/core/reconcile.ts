@@ -24,6 +24,7 @@ export interface DriveInventoryEntry {
   name: string;
   area: DriveInventoryArea;
   orderCodeHint?: string;
+  parentFolderId?: string;
 }
 
 export interface ReconciliationDiff {
@@ -217,26 +218,60 @@ export function findOrphanDriveEntries(
   let referencedCount = 0;
   const orphanFiles: DriveInventoryEntry[] = [];
   const orphanFolders: DriveInventoryEntry[] = [];
+  const referencedPhotoParentFolderIds = new Set<string>();
+  const referencedPhotoOrderHints = new Set<string>();
+  const folderEntries: DriveInventoryEntry[] = [];
 
   for (const entry of input.driveEntries) {
     if (isProtectedDriveEntry(entry, protectedIdSet)) {
       continue;
     }
 
-    const id = entry.driveFileId.trim();
     if (entry.area === "order_folder") {
-      if (referencedFolderIds.has(id)) {
-        referencedCount += 1;
-      } else {
-        orphanFolders.push(entry);
-      }
+      folderEntries.push(entry);
       continue;
     }
 
+    const id = entry.driveFileId.trim();
     if (referencedFileIds.has(id)) {
       referencedCount += 1;
+      if (entry.area === "order_photo") {
+        const parentId =
+          typeof entry.parentFolderId === "string"
+            ? entry.parentFolderId.trim()
+            : "";
+        if (parentId.length > 0) {
+          referencedPhotoParentFolderIds.add(parentId);
+        }
+        const hint =
+          typeof entry.orderCodeHint === "string"
+            ? entry.orderCodeHint.trim().toUpperCase()
+            : "";
+        if (hint.length > 0) {
+          referencedPhotoOrderHints.add(hint);
+        }
+      }
     } else {
       orphanFiles.push(entry);
+    }
+  }
+
+  for (const entry of folderEntries) {
+    const id = entry.driveFileId.trim();
+    const folderHint =
+      typeof entry.orderCodeHint === "string"
+        ? entry.orderCodeHint.trim().toUpperCase()
+        : "";
+    const isReferencedFolder =
+      referencedFolderIds.has(id) ||
+      (folderHint.length > 0 && nonDeletedOrderCodes.has(folderHint)) ||
+      referencedPhotoParentFolderIds.has(id) ||
+      (folderHint.length > 0 && referencedPhotoOrderHints.has(folderHint));
+
+    if (isReferencedFolder) {
+      referencedCount += 1;
+    } else {
+      orphanFolders.push(entry);
     }
   }
 
@@ -284,6 +319,8 @@ export function reconcileOrphanDriveFilesCore(
       ...diff.orphanFolders,
     ];
     const seenIds = new Set<string>();
+    const failedParentFolderIds = new Set<string>();
+    const failedOrderCodeHints = new Set<string>();
     let attempted = 0;
 
     for (const entry of queue) {
@@ -294,6 +331,19 @@ export function reconcileOrphanDriveFilesCore(
       const id = entry.driveFileId.trim();
       if (seenIds.has(id)) {
         continue;
+      }
+
+      if (entry.area === "order_folder") {
+        const folderHint =
+          typeof entry.orderCodeHint === "string"
+            ? entry.orderCodeHint.trim().toUpperCase()
+            : "";
+        if (
+          failedParentFolderIds.has(id) ||
+          (folderHint.length > 0 && failedOrderCodeHints.has(folderHint))
+        ) {
+          continue;
+        }
       }
 
       if (attempted >= batchLimit) {
@@ -318,6 +368,22 @@ export function reconcileOrphanDriveFilesCore(
           deletedFileCount += 1;
         }
       } catch (err) {
+        if (entry.area !== "order_folder") {
+          const parentId =
+            typeof entry.parentFolderId === "string"
+              ? entry.parentFolderId.trim()
+              : "";
+          if (parentId.length > 0) {
+            failedParentFolderIds.add(parentId);
+          }
+          const hint =
+            typeof entry.orderCodeHint === "string"
+              ? entry.orderCodeHint.trim().toUpperCase()
+              : "";
+          if (hint.length > 0) {
+            failedOrderCodeHints.add(hint);
+          }
+        }
         errors.push({
           driveFileId: id,
           name: entry.name,

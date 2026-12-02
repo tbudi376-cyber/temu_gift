@@ -157,6 +157,7 @@ export function listDriveInventoryForReconciliation(): DriveInventoryEntry[] {
           name: file.getName(),
           area: "order_photo",
           orderCodeHint,
+          parentFolderId: folderId,
         });
       }
     }

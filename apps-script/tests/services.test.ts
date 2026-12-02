@@ -918,9 +918,6 @@ describe("Integrasi Layanan Apps Script (Fase 1 & Fase 2)", () => {
       }
 
       createFolderSpy.mockClear();
-      const rootCreateFolderSpy = vi.fn(() => {
-        throw new Error("createFolder tidak boleh dipanggil saat rekonsiliasi");
-      });
       // Pastikan listDriveInventoryForReconciliation tidak memanggil createFolder di root maupun subfolder
       const driveMod = await import("../src/drive");
       const rootCreateBefore = (env.rootFolder.createFolder as ReturnType<typeof vi.fn>).mock.calls.length;
@@ -928,7 +925,6 @@ describe("Integrasi Layanan Apps Script (Fase 1 & Fase 2)", () => {
       const rootCreateAfter = (env.rootFolder.createFolder as ReturnType<typeof vi.fn>).mock.calls.length;
       expect(rootCreateAfter).toBe(rootCreateBefore);
       expect(createFolderSpy).not.toHaveBeenCalled();
-      expect(rootCreateFolderSpy).not.toHaveBeenCalled();
 
       expect(inventory).toEqual([
         {
@@ -942,6 +938,7 @@ describe("Integrasi Layanan Apps Script (Fase 1 & Fase 2)", () => {
           name: "foto-aktif.jpg",
           area: "order_photo",
           orderCodeHint: "TW-ACTV1234",
+          parentFolderId: activeOrderFolder.getId(),
         },
         {
           driveFileId: proofActive.getId(),
@@ -3860,6 +3857,10 @@ describe("Integrasi Layanan Apps Script (Fase 1 & Fase 2)", () => {
         activeUserEmail: "owner@temuwaktu.id",
         driveRemoveHandler: (fileId) => {
           removedIds.push(fileId);
+          const f = env.fileById.get(fileId);
+          if (f) {
+            f.removed = true;
+          }
         },
       });
 
@@ -3934,14 +3935,24 @@ describe("Integrasi Layanan Apps Script (Fase 1 & Fase 2)", () => {
       expect(alertText).toContain("File yatim ditemukan: 2");
       expect(alertText).toContain("Folder yatim ditemukan: 1");
 
-      // 3. Cleanup menghapus file yatim dulu lalu folder yatim, tidak menyentuh folder inti maupun order aktif
+      // 3. Cleanup dengan opts { batchLimit: 1 } meneruskan opsi dan berhenti setelah 1 file
+      const partialCleanupReport = cleanupOrphanDriveFiles({ batchLimit: 1 });
+      expect(partialCleanupReport.ok).toBe(true);
+      expect(partialCleanupReport.dryRun).toBe(false);
+      expect(partialCleanupReport.deletedFileCount).toBe(1);
+      expect(partialCleanupReport.deletedFolderCount).toBe(0);
+      expect(partialCleanupReport.stoppedEarly).toBe(true);
+      expect(removedIds).toEqual([orphanPhoto.getId()]);
+
+      // 4. Cleanup penuh meneruskan sisa file yatim dulu lalu folder yatim, tidak menyentuh folder inti maupun order aktif
+      removedIds.length = 0;
       const cleanupReport = cleanupOrphanDriveFiles();
       expect(cleanupReport.ok).toBe(true);
       expect(cleanupReport.dryRun).toBe(false);
-      expect(cleanupReport.deletedFileCount).toBe(2);
+      expect(cleanupReport.deletedFileCount).toBe(1);
       expect(cleanupReport.deletedFolderCount).toBe(1);
+      expect(cleanupReport.stoppedEarly).toBe(false);
       expect(removedIds).toEqual([
-        orphanPhoto.getId(),
         orphanProof.getId(),
         orphanFolder.getId(),
       ]);

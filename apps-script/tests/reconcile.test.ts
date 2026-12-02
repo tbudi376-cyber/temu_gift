@@ -354,6 +354,91 @@ describe("core/reconcile.ts", () => {
       expect(diff.orphanFolders).toEqual([]);
       expect(diff.orphanFiles.map((e) => e.driveFileId)).toEqual(["id-real-orphan"]);
     });
+
+    it("tidak menandai order_folder sebagai yatim jika driveFolderId kosong/basi tetapi orderCodeHint cocok order non-deleted atau menampung order_photo tereferensi", () => {
+      const orders: OrderFullRecord[] = [
+        makeOrder({
+          orderCode: "TW-BLNK2345",
+          status: "active",
+          driveFolderId: "",
+        }),
+        makeOrder({
+          orderCode: "TW-STAL2345",
+          status: "draft",
+          driveFolderId: "fld_old_stale",
+        }),
+        makeOrder({
+          orderCode: "TW-REFR2345",
+          status: "in_review",
+          driveFolderId: "",
+        }),
+      ];
+
+      const assets: AssetFullRecord[] = [
+        makeAsset({
+          assetId: "a_blnk",
+          orderCode: "TW-BLNK2345",
+          kind: "photo",
+          driveFileId: "pho_blank_1",
+        }),
+        makeAsset({
+          assetId: "a_refr",
+          orderCode: "TW-REFR2345",
+          kind: "photo",
+          driveFileId: "pho_ref_child",
+        }),
+      ];
+
+      const driveEntries: DriveInventoryEntry[] = [
+        {
+          driveFileId: "fld_blank_id",
+          name: "TW-BLNK2345",
+          area: "order_folder",
+          orderCodeHint: "TW-BLNK2345",
+        },
+        {
+          driveFileId: "pho_blank_1",
+          name: "1.jpg",
+          area: "order_photo",
+          orderCodeHint: "TW-BLNK2345",
+          parentFolderId: "fld_blank_id",
+        },
+        {
+          driveFileId: "fld_real_id",
+          name: "TW-STAL2345",
+          area: "order_folder",
+          orderCodeHint: "TW-STAL2345",
+        },
+        // Folder dengan orderCodeHint berbeda namun menampung foto tereferensi (lewat parentFolderId)
+        {
+          driveFileId: "fld_mixed_parent",
+          name: "TW-MXED2345",
+          area: "order_folder",
+          orderCodeHint: "TW-MXED2345",
+        },
+        {
+          driveFileId: "pho_ref_child",
+          name: "ref.jpg",
+          area: "order_photo",
+          orderCodeHint: "TW-MXED2345",
+          parentFolderId: "fld_mixed_parent",
+        },
+        // Folder yang benar-benar yatim (tidak ada di Orders dan tidak punya foto tereferensi)
+        {
+          driveFileId: "fld_true_orphan",
+          name: "TW-ORPH2345",
+          area: "order_folder",
+          orderCodeHint: "TW-ORPH2345",
+        },
+      ];
+
+      const diff = findOrphanDriveEntries({ driveEntries, orders, assets });
+      expect(diff.orphanFiles).toEqual([]);
+      expect(diff.orphanFolders.map((e) => e.driveFileId)).toEqual([
+        "fld_true_orphan",
+      ]);
+      expect(diff.referencedCount).toBe(5);
+    });
   });
 
   describe("reconcileOrphanDriveFilesCore", () => {
@@ -586,6 +671,82 @@ describe("core/reconcile.ts", () => {
       expect(reconcileReport.referencedCount).toBe(3);
       expect(reconcileReport.orphanFiles).toEqual([]);
       expect(reconcileReport.orphanFolders).toEqual([]);
+    });
+
+    it("tidak menghapus parent order_folder jika penghapusan anak orphanFiles gagal (baik lewat parentFolderId maupun orderCodeHint)", () => {
+      const { repo, audits } = createInMemoryRepo();
+      const removedIds: string[] = [];
+      const removeFilePermanently = vi.fn((id: string) => {
+        if (id === "pho_fail_child" || id === "pho_hint_fail") {
+          throw new Error(`Drive failure on ${id}`);
+        }
+        removedIds.push(id);
+      });
+
+      const inventory: DriveInventoryEntry[] = [
+        {
+          driveFileId: "pho_fail_child",
+          name: "fail.jpg",
+          area: "order_photo",
+          orderCodeHint: "TW-FAIL2345",
+          parentFolderId: "fld_fail_parent",
+        },
+        {
+          driveFileId: "pho_hint_fail",
+          name: "hint-fail.jpg",
+          area: "order_photo",
+          orderCodeHint: "TW-HFLT2345",
+        },
+        {
+          driveFileId: "pho_ok_child",
+          name: "ok.jpg",
+          area: "order_photo",
+          orderCodeHint: "TW-OKAY2345",
+          parentFolderId: "fld_ok_parent",
+        },
+        {
+          driveFileId: "fld_fail_parent",
+          name: "TW-FAIL2345",
+          area: "order_folder",
+          orderCodeHint: "TW-FAIL2345",
+        },
+        {
+          driveFileId: "fld_hint_fail",
+          name: "TW-HFLT2345",
+          area: "order_folder",
+          orderCodeHint: "TW-HFLT2345",
+        },
+        {
+          driveFileId: "fld_ok_parent",
+          name: "TW-OKAY2345",
+          area: "order_folder",
+          orderCodeHint: "TW-OKAY2345",
+        },
+      ];
+
+      const report = reconcileOrphanDriveFilesCore(
+        {
+          repo,
+          drive: { removeFilePermanently },
+          listDriveInventory: () => inventory,
+          nowMs: () => BASE_NOW_MS,
+        },
+        { dryRun: false, batchLimit: 50 },
+      );
+
+      expect(removedIds).toEqual(["pho_ok_child", "fld_ok_parent"]);
+      expect(removedIds).not.toContain("fld_fail_parent");
+      expect(removedIds).not.toContain("fld_hint_fail");
+      expect(report.ok).toBe(false);
+      expect(report.deletedFileCount).toBe(1);
+      expect(report.deletedFolderCount).toBe(1);
+      expect(report.errors).toHaveLength(2);
+      expect(report.errors.map((e) => e.driveFileId)).toEqual([
+        "pho_fail_child",
+        "pho_hint_fail",
+      ]);
+      expect(audits).toHaveLength(1);
+      expect(audits[0].action).toBe("RECONCILE_DRIVE_CLEANUP");
     });
   });
 });
