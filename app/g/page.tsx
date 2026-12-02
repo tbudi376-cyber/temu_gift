@@ -17,6 +17,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { MusicPlayer } from "@/components/gift/MusicPlayer";
+import { ReportDialog } from "@/components/gift/ReportDialog";
 import { SceneRunner } from "@/components/gift/SceneRunner";
 import { ThemeProvider } from "@/components/gift/ThemeProvider";
 import {
@@ -34,6 +35,15 @@ const UNLOCK_STORAGE_PREFIX = "twg_unlock_";
 const VIEW_DEDUP_PREFIX = "twg_view_";
 const VIEWER_KEY_STORAGE = "twg_viewer_key";
 const VIEW_DEDUP_MS = 30 * 60 * 1000;
+const CRAWLER_UA_PATTERN =
+  /(googlebot|bingbot|yandex|baiduspider|duckduckbot|slurp|crawler|spider)/i;
+
+function isLikelyCrawlerUserAgent(userAgent?: string): boolean {
+  if (!userAgent) {
+    return false;
+  }
+  return CRAWLER_UA_PATTERN.test(userAgent);
+}
 
 type GiftErrorCode = ApiErrorCode | "TEMPLATE_MISSING" | "CONTENT_INVALID";
 
@@ -350,6 +360,12 @@ export default function GiftPage() {
     if (!activePublicId) {
       return;
     }
+    if (
+      typeof navigator !== "undefined" &&
+      isLikelyCrawlerUserAgent(navigator.userAgent)
+    ) {
+      return;
+    }
     if (recordedPublicIdsRef.current.has(activePublicId)) {
       return;
     }
@@ -584,6 +600,7 @@ export default function GiftPage() {
         music={parsedContent.data.music}
         musicTrack={gift.musicTrack}
       />
+      <ReportDialog publicId={gift.publicId} />
     </ThemeProvider>
   );
 }
