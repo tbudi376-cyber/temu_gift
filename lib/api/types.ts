@@ -148,7 +148,8 @@ export interface CreateOrderResult {
 
 export interface GetOrderInput {
   orderCode: string;
-  token: string;
+  token?: string;
+  adminSig?: string;
 }
 
 export interface GetOrderResult {
@@ -156,6 +157,7 @@ export interface GetOrderResult {
   templateId: string;
   status: OrderStatus | string;
   canEdit: boolean;
+  accessMode?: "buyer" | "admin";
   buyerName: string;
   buyerWhatsapp: string;
   priceIdr: number;
@@ -181,7 +183,8 @@ export interface GetOrderResult {
 
 export interface SaveOrderInput {
   orderCode: string;
-  token: string;
+  token?: string;
+  adminSig?: string;
   buyerName?: string;
   buyerWhatsapp?: string;
   theme?: GiftThemeConfig;
@@ -228,7 +231,8 @@ export interface SubmitOrderResult {
 
 export interface UploadPhotoInput {
   orderCode: string;
-  token: string;
+  token?: string;
+  adminSig?: string;
   filename: string;
   mime: string;
   dataBase64: string;
@@ -241,7 +245,8 @@ export interface UploadPhotoResult {
 
 export interface DeletePhotoInput {
   orderCode: string;
-  token: string;
+  token?: string;
+  adminSig?: string;
   assetId: string;
 }
 
@@ -283,13 +288,15 @@ export interface TrackOrderResult {
 
 export interface GetPreviewInput {
   orderCode: string;
-  token: string;
+  token?: string;
+  adminSig?: string;
 }
 
 export interface GetPreviewResult {
   orderCode: string;
   templateId: string;
   status: OrderStatus | string;
+  accessMode?: "buyer" | "admin";
   theme: GiftThemeConfig;
   content: Record<string, unknown>;
   photoUrls: Record<string, string>;
@@ -301,11 +308,34 @@ export interface CheckSlugInput {
   slug: string;
   excludeOrderCode?: string;
   token?: string;
+  adminSig?: string;
 }
 
 export interface CheckSlugResult {
   available: boolean;
   slug: string;
+}
+
+export type ReportReason =
+  | "harassment"
+  | "unauthorized_photo"
+  | "inappropriate_content"
+  | "hate_speech"
+  | "spam_scam"
+  | "other";
+
+export interface ReportInput {
+  publicId: string;
+  reason: ReportReason;
+  note?: string;
+  turnstileToken?: string;
+  honeypot?: string;
+}
+
+export interface ReportResult {
+  reportId: string;
+  status: "open";
+  createdAt: string;
 }
 
 export interface GiftApi {
@@ -328,4 +358,5 @@ export interface GiftApi {
   checkSlugAvailability(
     input: CheckSlugInput,
   ): Promise<ApiResponse<CheckSlugResult>>;
+  report(input: ReportInput): Promise<ApiResponse<ReportResult>>;
 }

@@ -47,8 +47,11 @@ import {
   MAX_ORDER_PASSWORD_LENGTH,
   MAX_PASSWORD_HINT_LENGTH,
   buyerContactSchema,
+  buyerNameSchema,
+  buyerWhatsappSchema,
   customSlugSchema,
   formatRupiah,
+  hasFormulaTriggerPrefix,
   normalizeWhatsappNumber,
   orderPasswordSchema,
   orderSubmitSchema,
@@ -70,7 +73,8 @@ export interface DynamicFormProps {
   template: TemplateDefinition<BirthdayStoryContent>;
   mode?: "buyer" | "admin";
   orderCode: string;
-  manageToken: string;
+  manageToken?: string;
+  adminSig?: string;
   initialContent: BirthdayStoryContent;
   initialTheme: GiftThemeConfig;
   initialBuyerName: string;
@@ -138,6 +142,13 @@ const MAX_LETTER_PARAGRAPH_CHARS = 400;
 const MAX_LETTER_TOTAL_CHARS = 1500;
 const MAX_LETTER_SIGNATURE_CHARS = 60;
 const DEFAULT_FINALE_HEADLINE = "Selamat Ulang Tahun!";
+
+const ADMIN_STRICT_STATUSES = new Set<OrderStatus>([
+  "awaiting_payment",
+  "in_review",
+  "active",
+  "expired",
+]);
 
 const STEP_SHORT_LABELS: Record<string, string> = {
   identitas: "Identitas",
@@ -550,7 +561,8 @@ export function DynamicForm({
   template,
   mode = "buyer",
   orderCode,
-  manageToken,
+  manageToken = "",
+  adminSig = "",
   initialContent,
   initialTheme,
   initialBuyerName,
@@ -756,13 +768,22 @@ export function DynamicForm({
   const isFirstStep = safeStepIndex === 0;
   const isLastStep = safeStepIndex === visibleSteps.length - 1;
   const isAwaitingPayment = orderStatus === "awaiting_payment";
+  const isStrictSaveMode =
+    mode === "admin"
+      ? ADMIN_STRICT_STATUSES.has(orderStatus)
+      : isAwaitingPayment;
+  const hasCredential = Boolean(manageToken.trim() || adminSig.trim());
   const hasPendingPasswordChange =
     clearPassword || password.length > 0;
 
   const previewHref =
-    orderCode && manageToken
-      ? `/preview/${encodeURIComponent(orderCode)}?t=${encodeURIComponent(manageToken)}`
-      : "";
+    mode === "admin"
+      ? orderCode && adminSig.trim()
+        ? `/preview/${encodeURIComponent(orderCode)}?a=${encodeURIComponent(adminSig.trim())}`
+        : ""
+      : orderCode && manageToken.trim()
+        ? `/preview/${encodeURIComponent(orderCode)}?t=${encodeURIComponent(manageToken.trim())}`
+        : "";
 
   const activeLibraryTracks = useMemo(
     () => musicTracks.filter((track) => track.isActive !== false),
@@ -795,7 +816,10 @@ export function DynamicForm({
   }, []);
 
   const validateFullStrict = useCallback(
-    (opts: { requireAcceptedTerms: boolean }): {
+    (opts: {
+      requireAcceptedTerms: boolean;
+      requireBuyerContact?: boolean;
+    }): {
       ok: true;
       parsedContent: BirthdayStoryContent;
       parsedTheme: GiftThemeConfig;
@@ -814,6 +838,8 @@ export function DynamicForm({
         : "";
       const effectivePassword = clearPassword ? "" : password;
       const effectiveHint = clearPassword ? "" : passwordHint;
+      const requireBuyerContact =
+        opts.requireBuyerContact ?? mode !== "admin";
 
       if (opts.requireAcceptedTerms) {
         const submitRes = orderSubmitSchema.safeParse({
@@ -874,16 +900,54 @@ export function DynamicForm({
         }
       }
 
-      const contactRes = buyerContactSchema.safeParse({
-        buyerName,
-        buyerWhatsapp,
-      });
-      if (!contactRes.success) {
-        for (const issue of contactRes.error.issues) {
-          issues.push({
-            stepId: "privasi-kirim",
-            message: issue.message,
-          });
+      let parsedBuyerName = "";
+      let parsedBuyerWhatsapp = "";
+      if (requireBuyerContact) {
+        const contactRes = buyerContactSchema.safeParse({
+          buyerName,
+          buyerWhatsapp,
+        });
+        if (!contactRes.success) {
+          for (const issue of contactRes.error.issues) {
+            issues.push({
+              stepId: "privasi-kirim",
+              message: issue.message,
+            });
+          }
+        } else {
+          parsedBuyerName = contactRes.data.buyerName;
+          parsedBuyerWhatsapp = contactRes.data.buyerWhatsapp;
+        }
+      } else {
+        if (
+          buyerName.trim().length > 0 ||
+          hasFormulaTriggerPrefix(buyerName)
+        ) {
+          const nameRes = buyerNameSchema.safeParse(buyerName);
+          if (!nameRes.success) {
+            for (const issue of nameRes.error.issues) {
+              issues.push({
+                stepId: "privasi-kirim",
+                message: issue.message,
+              });
+            }
+          } else {
+            parsedBuyerName = nameRes.data;
+          }
+        }
+
+        if (buyerWhatsapp.trim().length > 0) {
+          const waRes = buyerWhatsappSchema.safeParse(buyerWhatsapp);
+          if (!waRes.success) {
+            for (const issue of waRes.error.issues) {
+              issues.push({
+                stepId: "privasi-kirim",
+                message: issue.message,
+              });
+            }
+          } else {
+            parsedBuyerWhatsapp = waRes.data;
+          }
         }
       }
 
@@ -914,7 +978,6 @@ export function DynamicForm({
         issues.length > 0 ||
         !contentRes.success ||
         !themeRes.success ||
-        !contactRes.success ||
         !slugRes.success ||
         !passwordRes.success
       ) {
@@ -925,8 +988,8 @@ export function DynamicForm({
         ok: true,
         parsedContent: contentRes.data,
         parsedTheme: themeRes.data,
-        parsedBuyerName: contactRes.data.buyerName,
-        parsedBuyerWhatsapp: contactRes.data.buyerWhatsapp,
+        parsedBuyerName,
+        parsedBuyerWhatsapp,
         parsedCustomSlug: slugRes.data,
         parsedPassword: passwordRes.data.password,
         parsedPasswordHint: passwordRes.data.passwordHint,
@@ -939,6 +1002,7 @@ export function DynamicForm({
       clearPassword,
       content,
       customSlug,
+      mode,
       password,
       passwordHint,
       theme,
@@ -1221,15 +1285,27 @@ export function DynamicForm({
       trigger: "autosave" | "manual";
       includePasswordMutation: boolean;
     }): Promise<boolean> => {
-      if (!orderCode.trim() || !manageToken.trim()) {
+      const cleanToken = manageToken.trim();
+      const cleanAdminSig = adminSig.trim();
+      if (!orderCode.trim() || !hasCredential) {
         return false;
       }
+
+      const authPayload =
+        mode === "admin" && cleanAdminSig
+          ? { adminSig: cleanAdminSig }
+          : cleanAdminSig
+            ? { adminSig: cleanAdminSig }
+            : { token: cleanToken };
 
       const snapshotBeingSaved = currentSnapshotString;
       let payload: SaveOrderInput;
 
-      if (isAwaitingPayment) {
-        const strictCheck = validateFullStrict({ requireAcceptedTerms: false });
+      if (isStrictSaveMode) {
+        const strictCheck = validateFullStrict({
+          requireAcceptedTerms: false,
+          requireBuyerContact: mode !== "admin",
+        });
         if (!strictCheck.ok) {
           const firstMsg =
             strictCheck.issues[0]?.message ??
@@ -1246,28 +1322,39 @@ export function DynamicForm({
           return false;
         }
 
-        payload = {
-          orderCode,
-          token: manageToken,
-          buyerName: strictCheck.parsedBuyerName,
-          buyerWhatsapp: strictCheck.parsedBuyerWhatsapp,
-          theme: strictCheck.parsedTheme,
-          content: strictCheck.parsedContent as unknown as Record<
-            string,
-            unknown
-          >,
-          customSlug: strictCheck.parsedCustomSlug,
-          ...(options.includePasswordMutation && clearPassword
-            ? { clearPassword: true }
-            : options.includePasswordMutation && strictCheck.parsedPassword
-              ? {
-                  password: strictCheck.parsedPassword,
-                  passwordHint: strictCheck.parsedPasswordHint,
-                }
-              : !clearPassword
-                ? { passwordHint: strictCheck.parsedPasswordHint }
-                : {}),
-        };
+        payload =
+          mode === "admin"
+            ? {
+                orderCode,
+                ...authPayload,
+                theme: strictCheck.parsedTheme,
+                content: strictCheck.parsedContent as unknown as Record<
+                  string,
+                  unknown
+                >,
+              }
+            : {
+                orderCode,
+                ...authPayload,
+                buyerName: strictCheck.parsedBuyerName,
+                buyerWhatsapp: strictCheck.parsedBuyerWhatsapp,
+                theme: strictCheck.parsedTheme,
+                content: strictCheck.parsedContent as unknown as Record<
+                  string,
+                  unknown
+                >,
+                customSlug: strictCheck.parsedCustomSlug,
+                ...(options.includePasswordMutation && clearPassword
+                  ? { clearPassword: true }
+                  : options.includePasswordMutation && strictCheck.parsedPassword
+                    ? {
+                        password: strictCheck.parsedPassword,
+                        passwordHint: strictCheck.parsedPasswordHint,
+                      }
+                    : !clearPassword
+                      ? { passwordHint: strictCheck.parsedPasswordHint }
+                      : {}),
+              };
       } else {
         const preparedContent = prepareContentForPayload(content);
 
@@ -1295,80 +1382,97 @@ export function DynamicForm({
           }
         }
 
-        if (options.includePasswordMutation && !clearPassword) {
-          const pwCheck = orderPasswordSchema.safeParse({
-            password,
-            passwordHint,
-          });
-          if (!pwCheck.success) {
-            setValidationIssues(
-              pwCheck.error.issues.map((issue) => ({
+        if (mode === "admin") {
+          payload = {
+            orderCode,
+            ...authPayload,
+            theme,
+            content: preparedContent as unknown as Record<string, unknown>,
+          };
+        } else {
+          if (options.includePasswordMutation && !clearPassword) {
+            const pwCheck = orderPasswordSchema.safeParse({
+              password,
+              passwordHint,
+            });
+            if (!pwCheck.success) {
+              setValidationIssues(
+                pwCheck.error.issues.map((issue) => ({
+                  stepId: "privasi-kirim",
+                  message: issue.message,
+                })),
+              );
+              focusErrorBanner();
+              return false;
+            }
+          }
+
+          const trimmedWa = buyerWhatsapp.trim();
+          const normalizedWa = trimmedWa
+            ? normalizeWhatsappNumber(trimmedWa)
+            : "";
+          if (
+            options.trigger === "manual" &&
+            trimmedWa.length > 0 &&
+            !normalizedWa
+          ) {
+            setValidationIssues([
+              {
                 stepId: "privasi-kirim",
-                message: issue.message,
-              })),
-            );
+                message:
+                  "Nomor WhatsApp tidak valid. Gunakan nomor Indonesia (contoh: 081234567890).",
+              },
+            ]);
             focusErrorBanner();
             return false;
           }
-        }
 
-        const trimmedWa = buyerWhatsapp.trim();
-        const normalizedWa = trimmedWa ? normalizeWhatsappNumber(trimmedWa) : "";
-        if (options.trigger === "manual" && trimmedWa.length > 0 && !normalizedWa) {
-          setValidationIssues([
-            {
-              stepId: "privasi-kirim",
-              message:
-                "Nomor WhatsApp tidak valid. Gunakan nomor Indonesia (contoh: 081234567890).",
-            },
-          ]);
-          focusErrorBanner();
-          return false;
-        }
+          const trimmedSlug = customSlug.trim();
+          const normalizedSlug = trimmedSlug
+            ? normalizeSlugInput(trimmedSlug)
+            : "";
+          const slugCheck = normalizedSlug
+            ? validateCustomSlug(normalizedSlug)
+            : null;
+          if (options.trigger === "manual" && slugCheck && !slugCheck.ok) {
+            setValidationIssues([
+              { stepId: "privasi-kirim", message: slugCheck.error },
+            ]);
+            focusErrorBanner();
+            return false;
+          }
 
-        const trimmedSlug = customSlug.trim();
-        const normalizedSlug = trimmedSlug ? normalizeSlugInput(trimmedSlug) : "";
-        const slugCheck = normalizedSlug
-          ? validateCustomSlug(normalizedSlug)
-          : null;
-        if (options.trigger === "manual" && slugCheck && !slugCheck.ok) {
-          setValidationIssues([
-            { stepId: "privasi-kirim", message: slugCheck.error },
-          ]);
-          focusErrorBanner();
-          return false;
-        }
-
-        payload = {
-          orderCode,
-          token: manageToken,
-          theme,
-          content: preparedContent as unknown as Record<string, unknown>,
-          ...(buyerName.trim().length <= MAX_BUYER_NAME_LENGTH
-            ? { buyerName: buyerName.trim() }
-            : {}),
-          ...(trimmedWa.length === 0
-            ? { buyerWhatsapp: "" }
-            : normalizedWa
-              ? { buyerWhatsapp: normalizedWa }
+          payload = {
+            orderCode,
+            ...authPayload,
+            theme,
+            content: preparedContent as unknown as Record<string, unknown>,
+            ...(buyerName.trim().length <= MAX_BUYER_NAME_LENGTH
+              ? { buyerName: buyerName.trim() }
               : {}),
-          ...(trimmedSlug.length === 0
-            ? { customSlug: "" }
-            : slugCheck?.ok
-              ? { customSlug: slugCheck.slug }
-              : {}),
-          ...(options.includePasswordMutation && clearPassword
-            ? { clearPassword: true }
-            : options.includePasswordMutation && password.length > 0
-              ? {
-                  password,
-                  passwordHint: passwordHint.trim(),
-                }
-              : !clearPassword &&
-                  passwordHint.trim().length <= MAX_PASSWORD_HINT_LENGTH
-                ? { passwordHint: passwordHint.trim() }
+            ...(trimmedWa.length === 0
+              ? { buyerWhatsapp: "" }
+              : normalizedWa
+                ? { buyerWhatsapp: normalizedWa }
                 : {}),
-        };
+            ...(trimmedSlug.length === 0
+              ? { customSlug: "" }
+              : slugCheck?.ok
+                ? { customSlug: slugCheck.slug }
+                : {}),
+            ...(options.includePasswordMutation && clearPassword
+              ? { clearPassword: true }
+              : options.includePasswordMutation && password.length > 0
+                ? {
+                    password,
+                    passwordHint: passwordHint.trim(),
+                  }
+                : !clearPassword &&
+                    passwordHint.trim().length <= MAX_PASSWORD_HINT_LENGTH
+                  ? { passwordHint: passwordHint.trim() }
+                  : {}),
+          };
+        }
       }
 
       const seq = ++saveSeqRef.current;
@@ -1454,7 +1558,7 @@ export function DynamicForm({
 
       if (options.trigger === "manual") {
         setActionNotice(
-          isAwaitingPayment
+          isAwaitingPayment || mode === "admin"
             ? "Perubahan order berhasil disimpan."
             : "Draf order berhasil disimpan.",
         );
@@ -1470,6 +1574,7 @@ export function DynamicForm({
       return true;
     },
     [
+      adminSig,
       buildSnapshotString,
       buyerName,
       buyerWhatsapp,
@@ -1479,7 +1584,9 @@ export function DynamicForm({
       currentStep?.id,
       customSlug,
       focusErrorBanner,
+      hasCredential,
       isAwaitingPayment,
+      isStrictSaveMode,
       manageToken,
       mode,
       onOrderMutated,
@@ -2825,6 +2932,7 @@ export function DynamicForm({
               onChange={setCustomSlug}
               orderCode={orderCode}
               manageToken={manageToken}
+              adminSig={adminSig}
               placeholder={field.placeholder}
             />
           </div>
@@ -3015,7 +3123,7 @@ export function DynamicForm({
                 aria-hidden="true"
               />
               <span>
-                {isAwaitingPayment
+                {isAwaitingPayment || mode === "admin"
                   ? "Menyimpan perubahan..."
                   : "Menyimpan draf..."}
               </span>
@@ -3080,7 +3188,9 @@ export function DynamicForm({
             >
               <Save className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>
-                {isAwaitingPayment ? "Simpan Perubahan" : "Simpan Draf"}
+                {isAwaitingPayment || mode === "admin"
+                  ? "Simpan Perubahan"
+                  : "Simpan Draf"}
               </span>
             </button>
 
@@ -3310,6 +3420,7 @@ export function DynamicForm({
               maxPhotos={maxPhotos}
               orderCode={orderCode}
               manageToken={manageToken}
+              adminSig={adminSig}
               onPhotosChange={handlePhotosChange}
               onPolaroidIndexChange={handlePolaroidIndexChange}
               onBusyChange={setIsPhotoUploading}

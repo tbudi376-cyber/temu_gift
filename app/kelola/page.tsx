@@ -32,6 +32,7 @@ import {
   RefreshCw,
   RotateCcw,
   Search,
+  ShieldCheck,
   Upload,
 } from "lucide-react";
 import { ThemeProvider } from "@/components/gift/ThemeProvider";
@@ -118,15 +119,21 @@ function extractOrderCodeFromManagePath(pathname: string): string {
   }
 }
 
-function extractTokenFromSearch(search: string): string {
+function extractAuthFromSearch(search: string): {
+  token: string;
+  adminSig: string;
+} {
   if (!search) {
-    return "";
+    return { token: "", adminSig: "" };
   }
   try {
     const params = new URLSearchParams(search);
-    return (params.get("t") ?? "").trim();
+    return {
+      token: (params.get("t") ?? "").trim(),
+      adminSig: (params.get("a") ?? "").trim(),
+    };
   } catch {
-    return "";
+    return { token: "", adminSig: "" };
   }
 }
 
@@ -583,8 +590,17 @@ export default function KelolaPage() {
   const orderCode = isHydrated
     ? extractOrderCodeFromManagePath(pathname)
     : "";
-  const token = isHydrated ? extractTokenFromSearch(search) : "";
-  const currentRequestKey = orderCode && token ? `${orderCode}:${token}` : "";
+  const { token, adminSig } = isHydrated
+    ? extractAuthFromSearch(search)
+    : { token: "", adminSig: "" };
+  const isAdminMode = Boolean(adminSig);
+  const credentialKey = adminSig
+    ? `a:${adminSig}`
+    : token
+      ? `t:${token}`
+      : "";
+  const currentRequestKey =
+    orderCode && credentialKey ? `${orderCode}:${credentialKey}` : "";
 
   const proofInputId = useId();
   const paymentTabRef = useRef<HTMLButtonElement | null>(null);
@@ -616,16 +632,19 @@ export default function KelolaPage() {
   useEffect(() => {
     refreshEpochRef.current += 1;
 
-    if (!orderCode || !token) {
+    if (!orderCode || !credentialKey) {
       return;
     }
 
-    const requestKey = `${orderCode}:${token}`;
+    const requestKey = `${orderCode}:${credentialKey}`;
     let cancelled = false;
 
     async function loadOrderAndConfig() {
       const [orderRes, configRes] = await Promise.all([
-        giftApi.getOrder({ orderCode, token }),
+        giftApi.getOrder({
+          orderCode,
+          ...(adminSig ? { adminSig } : { token }),
+        }),
         giftApi.getPublicConfig(),
       ]);
 
@@ -660,7 +679,7 @@ export default function KelolaPage() {
       cancelled = true;
       refreshEpochRef.current += 1;
     };
-  }, [orderCode, token, retryNonce]);
+  }, [orderCode, credentialKey, adminSig, token, retryNonce]);
 
   const handleRetryLoad = () => {
     refreshEpochRef.current += 1;
@@ -670,12 +689,15 @@ export default function KelolaPage() {
   };
 
   const refreshOrderInBackground = useCallback(async () => {
-    if (!orderCode || !token) {
+    if (!orderCode || !credentialKey) {
       return;
     }
     const epoch = refreshEpochRef.current;
-    const requestKey = `${orderCode}:${token}`;
-    const orderRes = await giftApi.getOrder({ orderCode, token });
+    const requestKey = `${orderCode}:${credentialKey}`;
+    const orderRes = await giftApi.getOrder({
+      orderCode,
+      ...(adminSig ? { adminSig } : { token }),
+    });
     if (
       !isMountedRef.current ||
       epoch !== refreshEpochRef.current ||
@@ -692,16 +714,16 @@ export default function KelolaPage() {
         order: orderRes.data,
       };
     });
-  }, [orderCode, token]);
+  }, [orderCode, credentialKey, adminSig, token]);
 
   const processPaymentProofFile = useCallback(
     async (file: File) => {
-      if (!orderCode || !token) {
+      if (!orderCode || !token || isAdminMode) {
         return;
       }
 
       const epoch = refreshEpochRef.current;
-      const requestKey = `${orderCode}:${token}`;
+      const requestKey = `${orderCode}:${credentialKey}`;
       const displayFilename = file.name.trim() || "bukti-bayar.jpg";
       setLastProofFile(file);
       setPaymentBanner(null);
@@ -786,7 +808,7 @@ export default function KelolaPage() {
         "Bukti pembayaran berhasil diunggah. Order Anda sekarang sedang ditinjau Admin.",
       );
     },
-    [orderCode, token],
+    [orderCode, token, isAdminMode, credentialKey],
   );
 
   const handleProofFileChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -916,7 +938,7 @@ export default function KelolaPage() {
     );
   }
 
-  if (!orderCode || !token) {
+  if (!orderCode || !credentialKey) {
     return (
       <ThemeProvider theme={DEFAULT_THEME}>
         <IncompleteManageLinkView
@@ -956,8 +978,16 @@ export default function KelolaPage() {
         <ThemeProvider theme={DEFAULT_THEME}>
           <KelolaErrorScreen
             icon="forbidden"
-            title="Token Tautan Kelola tidak sesuai"
-            description="Token rahasia pada tautan ini tidak cocok dengan Kode Order tersebut. Pastikan Anda membuka Tautan Kelola persis seperti yang tersimpan di WhatsApp Anda."
+            title={
+              isAdminMode
+                ? "Tanda tangan Admin tidak valid"
+                : "Token Tautan Kelola tidak sesuai"
+            }
+            description={
+              isAdminMode
+                ? "Tanda tangan admin (?a=) pada tautan ini tidak cocok atau sudah tidak berlaku. Buat ulang tautan Mode Admin dari menu Admin di Google Sheets."
+                : "Token rahasia pada tautan ini tidak cocok dengan Kode Order tersebut. Pastikan Anda membuka Tautan Kelola persis seperti yang tersimpan di WhatsApp Anda."
+            }
             orderCode={orderCode}
           />
         </ThemeProvider>
@@ -1013,11 +1043,16 @@ export default function KelolaPage() {
   const { order, config, configWarning } = pageState;
   const normalizedStatus = normalizeOrderStatus(order.status);
   const template = getTemplate(order.templateId);
+  const effectiveAdminMode = order.accessMode === "admin" || isAdminMode;
   const canEdit = Boolean(order.canEdit) && template !== null;
-  const canUploadPaymentProof = normalizedStatus === "awaiting_payment";
+  const canUploadPaymentProof =
+    !effectiveAdminMode && normalizedStatus === "awaiting_payment";
 
-  const defaultTab: ManageTab =
-    canEdit && (normalizedStatus === "draft" || normalizedStatus === "rejected")
+  const defaultTab: ManageTab = effectiveAdminMode
+    ? canEdit
+      ? "edit"
+      : "payment"
+    : canEdit && (normalizedStatus === "draft" || normalizedStatus === "rejected")
       ? "edit"
       : "payment";
   const activeTab: ManageTab =
@@ -1036,8 +1071,16 @@ export default function KelolaPage() {
     buyerName: order.buyerName,
   });
 
-  const previewHref = `/preview/${encodeURIComponent(order.orderCode)}?t=${encodeURIComponent(token)}`;
+  const previewHref =
+    effectiveAdminMode && adminSig
+      ? `/preview/${encodeURIComponent(order.orderCode)}?a=${encodeURIComponent(adminSig)}`
+      : `/preview/${encodeURIComponent(order.orderCode)}?t=${encodeURIComponent(token)}`;
   const trackHref = `/lacak/${encodeURIComponent(order.orderCode)}`;
+  const giftPublicSlug = order.customSlug.trim() || order.publicId.trim();
+  const giftPublicHref =
+    normalizedStatus === "active" && giftPublicSlug
+      ? `/g/${encodeURIComponent(giftPublicSlug)}`
+      : "";
   const formattedDraftExpiry = formatDateTimeId(order.draftExpiresAt);
   const formattedPaidAt = formatDateTimeId(order.paidAt);
   const formattedActiveExpiry = formatDateTimeId(order.expiresAt);
@@ -1068,7 +1111,9 @@ export default function KelolaPage() {
         <header className="space-y-4 border-b border-[var(--border)] pb-6">
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <span className="font-medium text-[var(--primary)]">
-              Tautan Kelola &middot; Temu Waktu Gift
+              {effectiveAdminMode
+                ? "Mode Admin · Temu Waktu Gift"
+                : "Tautan Kelola · Temu Waktu Gift"}
             </span>
             <Link
               href="/"
@@ -1077,6 +1122,22 @@ export default function KelolaPage() {
               Beranda
             </Link>
           </div>
+
+          {effectiveAdminMode ? (
+            <div
+              role="status"
+              className="flex items-start gap-2.5 rounded-xl border border-[var(--primary)]/40 border-l-4 border-l-[var(--primary)] bg-[var(--surface)] px-4 py-3 text-sm leading-relaxed text-[var(--text)]"
+            >
+              <ShieldCheck
+                className="mt-0.5 h-5 w-5 shrink-0 text-[var(--primary)]"
+                aria-hidden="true"
+              />
+              <p className="font-medium">
+                Mode Admin — Anda sedang mengelola order ini dengan tanda tangan
+                admin
+              </p>
+            </div>
+          ) : null}
 
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
@@ -1234,7 +1295,9 @@ export default function KelolaPage() {
               ].join(" ")}
             >
               <CreditCard className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Pembayaran &amp; Status</span>
+              <span>
+                {effectiveAdminMode ? "Ringkasan Order" : "Pembayaran & Status"}
+              </span>
             </button>
 
             <button
@@ -1275,7 +1338,7 @@ export default function KelolaPage() {
           ) : null}
         </div>
 
-        {/* Tab 1: Pembayaran & Status */}
+        {/* Tab 1: Pembayaran & Status / Ringkasan Admin */}
         <section
           id="panel-payment"
           role="tabpanel"
@@ -1297,6 +1360,95 @@ export default function KelolaPage() {
             </div>
           ) : null}
 
+          {effectiveAdminMode ? (
+            <section
+              aria-label="Ringkasan admin order"
+              className="space-y-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6"
+            >
+              <div className="space-y-1">
+                <h2 className="font-serif text-xl font-semibold text-[var(--text)]">
+                  Ringkasan Order (Mode Admin)
+                </h2>
+                <p className="text-sm leading-relaxed text-[var(--muted)]">
+                  Data pembeli, status bukti bayar, serta identitas tautan gift.
+                  Pengeditan isi gift dapat dilakukan langsung di tab Edit Isi
+                  Gift.
+                </p>
+              </div>
+
+              <dl className="grid grid-cols-1 gap-3 border-t border-[var(--border)] pt-4 text-sm sm:grid-cols-2">
+                <div>
+                  <dt className="text-[var(--muted)]">Nama Pembeli</dt>
+                  <dd className="mt-0.5 font-medium text-[var(--text)]">
+                    {order.buyerName.trim() || "— (Order uji internal / belum diisi)"}
+                  </dd>
+                </div>
+
+                <div>
+                  <dt className="text-[var(--muted)]">WhatsApp Pembeli</dt>
+                  <dd className="mt-0.5 font-mono font-medium text-[var(--text)]">
+                    {order.buyerWhatsapp.trim()
+                      ? `+${order.buyerWhatsapp.trim()}`
+                      : "—"}
+                  </dd>
+                </div>
+
+                <div>
+                  <dt className="text-[var(--muted)]">Status Bukti Bayar</dt>
+                  <dd className="mt-0.5 font-medium text-[var(--text)]">
+                    {order.hasPaymentProof
+                      ? formattedPaidAt
+                        ? `Sudah diunggah (${formattedPaidAt})`
+                        : "Sudah diunggah"
+                      : "Belum diunggah"}
+                  </dd>
+                </div>
+
+                <div>
+                  <dt className="text-[var(--muted)]">Perlindungan Sandi</dt>
+                  <dd className="mt-0.5 font-medium text-[var(--text)]">
+                    {order.hasPassword
+                      ? "Dilindungi kata sandi"
+                      : "Tanpa kata sandi"}
+                  </dd>
+                </div>
+
+                <div>
+                  <dt className="text-[var(--muted)]">Public ID</dt>
+                  <dd className="mt-0.5 break-all font-mono font-medium text-[var(--text)]">
+                    {order.publicId.trim() || "Belum dibuat"}
+                  </dd>
+                </div>
+
+                <div>
+                  <dt className="text-[var(--muted)]">Custom Slug</dt>
+                  <dd className="mt-0.5 break-all font-mono font-medium text-[var(--text)]">
+                    {order.customSlug.trim()
+                      ? `/g/${order.customSlug.trim()}`
+                      : "Belum diatur (acak saat aktif)"}
+                  </dd>
+                </div>
+              </dl>
+
+              {giftPublicHref ? (
+                <div className="border-t border-[var(--border)] pt-4">
+                  <a
+                    href={giftPublicHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-5 py-3 text-base font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                  >
+                    <span>Buka Tautan Gift (/g/{giftPublicSlug})</span>
+                    <ExternalLink
+                      className="h-4 w-4 shrink-0"
+                      aria-hidden="true"
+                    />
+                  </a>
+                </div>
+              ) : null}
+            </section>
+          ) : (
+            <>
           {/* Ringkasan status saat ini */}
           {normalizedStatus === "draft" ? (
             <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
@@ -1622,6 +1774,8 @@ export default function KelolaPage() {
               </a>
             </div>
           ) : null}
+            </>
+          )}
 
           {/* Tautan cepat Preview & Lacak (memakai <a> demi kompatibilitas _redirects Cloudflare) */}
           <section
@@ -1633,7 +1787,11 @@ export default function KelolaPage() {
               className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-[var(--muted)]/70 bg-[var(--surface)] px-5 py-3 text-center text-base font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
             >
               <Eye className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Lihat Preview Ber-watermark</span>
+              <span>
+                {effectiveAdminMode
+                  ? "Lihat Preview Mode Admin"
+                  : "Lihat Preview Ber-watermark"}
+              </span>
             </a>
 
             <a
@@ -1656,11 +1814,12 @@ export default function KelolaPage() {
             className="mt-6"
           >
             <DynamicForm
-              key={order.orderCode}
+              key={`${order.orderCode}:${effectiveAdminMode ? "admin" : "buyer"}`}
               template={template}
-              mode="buyer"
+              mode={effectiveAdminMode ? "admin" : "buyer"}
               orderCode={order.orderCode}
-              manageToken={token}
+              manageToken={effectiveAdminMode ? "" : token}
+              adminSig={effectiveAdminMode ? adminSig : ""}
               initialContent={initialContent}
               initialTheme={initialTheme}
               initialBuyerName={order.buyerName}

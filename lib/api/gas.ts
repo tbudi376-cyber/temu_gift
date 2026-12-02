@@ -10,6 +10,7 @@ import type {
   GiftApi,
   PingResult,
   PublicConfigData,
+  ReportResult,
   SaveOrderInput,
   SaveOrderResult,
   SubmitOrderResult,
@@ -59,8 +60,21 @@ function isApiResponse<T>(value: unknown): value is ApiResponse<T> {
   return false;
 }
 
+function pickAuthCredential(input: {
+  token?: string;
+  adminSig?: string;
+}): Record<string, string> {
+  if (input.adminSig) {
+    return { adminSig: input.adminSig };
+  }
+  if (input.token) {
+    return { token: input.token };
+  }
+  return {};
+}
+
 function pickOrderMutationFields(
-  input: Omit<SaveOrderInput, "orderCode" | "token">,
+  input: Omit<SaveOrderInput, "orderCode" | "token" | "adminSig">,
 ): Record<string, unknown> {
   return {
     ...(input.buyerName !== undefined ? { buyerName: input.buyerName } : {}),
@@ -84,14 +98,15 @@ function pickOrderMutationFields(
 
 function buildImageUploadPayload(input: {
   orderCode: string;
-  token: string;
+  token?: string;
+  adminSig?: string;
   filename: string;
   mime: string;
   dataBase64: string;
 }): Record<string, unknown> {
   return {
     orderCode: input.orderCode,
-    ...(input.token ? { token: input.token } : {}),
+    ...pickAuthCredential(input),
     filename: input.filename,
     mime: input.mime,
     dataBase64: input.dataBase64,
@@ -203,12 +218,12 @@ export function createGasApi(explicitUrl?: string): GiftApi {
     getOrder: (input) =>
       postAction<GetOrderResult>("getOrder", {
         orderCode: input.orderCode,
-        ...(input.token ? { token: input.token } : {}),
+        ...pickAuthCredential(input),
       }),
     saveOrder: (input) =>
       postAction<SaveOrderResult>("saveOrder", {
         orderCode: input.orderCode,
-        ...(input.token ? { token: input.token } : {}),
+        ...pickAuthCredential(input),
         ...pickOrderMutationFields(input),
       }),
     submitOrder: (input) =>
@@ -226,7 +241,7 @@ export function createGasApi(explicitUrl?: string): GiftApi {
     deletePhoto: (input) =>
       postAction<DeletePhotoResult>("deletePhoto", {
         orderCode: input.orderCode,
-        ...(input.token ? { token: input.token } : {}),
+        ...pickAuthCredential(input),
         assetId: input.assetId,
       }),
     uploadPaymentProof: (input) =>
@@ -241,7 +256,7 @@ export function createGasApi(explicitUrl?: string): GiftApi {
     getPreview: (input) =>
       postAction<GetPreviewResult>("getPreview", {
         orderCode: input.orderCode,
-        ...(input.token ? { token: input.token } : {}),
+        ...pickAuthCredential(input),
       }),
     checkSlugAvailability: (input) =>
       postAction<CheckSlugResult>("checkSlugAvailability", {
@@ -249,7 +264,15 @@ export function createGasApi(explicitUrl?: string): GiftApi {
         ...(input.excludeOrderCode
           ? { excludeOrderCode: input.excludeOrderCode }
           : {}),
-        ...(input.token ? { token: input.token } : {}),
+        ...pickAuthCredential(input),
+      }),
+    report: (input) =>
+      postAction<ReportResult>("report", {
+        publicId: input.publicId,
+        reason: input.reason,
+        ...(input.note !== undefined ? { note: input.note } : {}),
+        ...(input.turnstileToken ? { turnstileToken: input.turnstileToken } : {}),
+        ...(input.honeypot !== undefined ? { honeypot: input.honeypot } : {}),
       }),
   };
 }

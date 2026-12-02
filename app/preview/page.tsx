@@ -49,20 +49,32 @@ function extractOrderCodeFromPreviewPath(pathname: string): string {
   }
 }
 
-function extractTokenFromSearch(search: string): string {
+function extractAuthFromSearch(search: string): {
+  token: string;
+  adminSig: string;
+} {
   if (!search) {
-    return "";
+    return { token: "", adminSig: "" };
   }
   try {
     const params = new URLSearchParams(search);
-    return (params.get("t") ?? "").trim();
+    return {
+      token: (params.get("t") ?? "").trim(),
+      adminSig: (params.get("a") ?? "").trim(),
+    };
   } catch {
-    return "";
+    return { token: "", adminSig: "" };
   }
 }
 
-function buildManageHref(orderCode: string, token: string): string {
-  return `/kelola/${encodeURIComponent(orderCode)}?t=${encodeURIComponent(token)}`;
+function buildManageHref(
+  orderCode: string,
+  auth: { token: string; adminSig: string },
+): string {
+  if (auth.adminSig) {
+    return `/kelola/${encodeURIComponent(orderCode)}?a=${encodeURIComponent(auth.adminSig)}`;
+  }
+  return `/kelola/${encodeURIComponent(orderCode)}?t=${encodeURIComponent(auth.token)}`;
 }
 
 function PreviewLoadingScreen() {
@@ -218,8 +230,17 @@ export default function PreviewPage() {
   const orderCode = isHydrated
     ? extractOrderCodeFromPreviewPath(pathname)
     : "";
-  const token = isHydrated ? extractTokenFromSearch(search) : "";
-  const currentRequestKey = orderCode && token ? `${orderCode}:${token}` : "";
+  const { token, adminSig } = isHydrated
+    ? extractAuthFromSearch(search)
+    : { token: "", adminSig: "" };
+  const isAdminMode = Boolean(adminSig);
+  const credentialKey = adminSig
+    ? `a:${adminSig}`
+    : token
+      ? `t:${token}`
+      : "";
+  const currentRequestKey =
+    orderCode && credentialKey ? `${orderCode}:${credentialKey}` : "";
 
   const [retryNonce, setRetryNonce] = useState(0);
   const [pageState, setPageState] = useState<PreviewPageState>({
@@ -227,15 +248,18 @@ export default function PreviewPage() {
   });
 
   useEffect(() => {
-    if (!orderCode || !token) {
+    if (!orderCode || !credentialKey) {
       return;
     }
 
-    const requestKey = `${orderCode}:${token}`;
+    const requestKey = `${orderCode}:${credentialKey}`;
     let cancelled = false;
 
     async function loadPreview() {
-      const response = await giftApi.getPreview({ orderCode, token });
+      const response = await giftApi.getPreview({
+        orderCode,
+        ...(adminSig ? { adminSig } : { token }),
+      });
 
       if (cancelled) {
         return;
@@ -263,7 +287,7 @@ export default function PreviewPage() {
     return () => {
       cancelled = true;
     };
-  }, [orderCode, token, retryNonce]);
+  }, [orderCode, credentialKey, adminSig, token, retryNonce]);
 
   const handleRetry = () => {
     setPageState({ status: "loading" });
@@ -278,13 +302,13 @@ export default function PreviewPage() {
     );
   }
 
-  if (!orderCode || !token) {
+  if (!orderCode || !credentialKey) {
     const missingDetail =
-      orderCode && !token
-        ? `Kode Order ${orderCode} terbaca, tetapi token rahasia (?t=...) belum disertakan pada tautan ini.`
-        : !orderCode && token
-          ? "Token terbaca, tetapi Kode Order pada alamat tautan belum lengkap."
-          : "Alamat ini belum menyertakan Kode Order dan token rahasia.";
+      orderCode && !credentialKey
+        ? `Kode Order ${orderCode} terbaca, tetapi token rahasia (?t=...) atau tanda tangan admin (?a=...) belum disertakan pada tautan ini.`
+        : !orderCode && credentialKey
+          ? "Kredensial tautan terbaca, tetapi Kode Order pada alamat tautan belum lengkap."
+          : "Alamat ini belum menyertakan Kode Order dan token rahasia atau tanda tangan admin.";
 
     return (
       <ThemeProvider theme={{ presetId: "rose", motion: "calm" }}>
@@ -301,7 +325,7 @@ export default function PreviewPage() {
     );
   }
 
-  const manageHref = buildManageHref(orderCode, token);
+  const manageHref = buildManageHref(orderCode, { token, adminSig });
   const trackHref = `/lacak/${encodeURIComponent(orderCode)}`;
 
   if (pageState.status === "loading" || pageState.requestKey !== currentRequestKey) {
@@ -331,8 +355,16 @@ export default function PreviewPage() {
         <ThemeProvider theme={{ presetId: "rose", motion: "calm" }}>
           <PreviewStatusScreen
             icon="forbidden"
-            title="Token Preview tidak sesuai"
-            description="Token rahasia pada tautan ini tidak cocok dengan Kode Order tersebut. Pastikan Anda membuka tautan Preview langsung dari Tautan Kelola yang tersimpan di WhatsApp Anda."
+            title={
+              isAdminMode
+                ? "Tanda tangan Admin tidak valid"
+                : "Token Preview tidak sesuai"
+            }
+            description={
+              isAdminMode
+                ? "Tanda tangan admin (?a=) pada tautan Preview ini tidak cocok atau sudah tidak berlaku. Buat ulang tautan Mode Admin dari menu Admin di Google Sheets."
+                : "Token rahasia pada tautan ini tidak cocok dengan Kode Order tersebut. Pastikan Anda membuka tautan Preview langsung dari Tautan Kelola yang tersimpan di WhatsApp Anda."
+            }
             trackHref={trackHref}
           />
         </ThemeProvider>
@@ -385,6 +417,8 @@ export default function PreviewPage() {
   }
 
   const { preview } = pageState;
+  const effectiveMode =
+    preview.accessMode === "admin" || isAdminMode ? "admin" : "buyer";
   const template = getTemplate(preview.templateId);
 
   if (!template) {
@@ -395,6 +429,11 @@ export default function PreviewPage() {
           title="Template gift belum tersedia"
           description="Template pada order ini belum dikenali oleh pemutar Preview saat ini."
           manageHref={manageHref}
+          manageLabel={
+            effectiveMode === "admin"
+              ? "Edit Order (Mode Admin)"
+              : "Kembali ke Tautan Kelola"
+          }
           trackHref={trackHref}
         />
       </ThemeProvider>
@@ -410,7 +449,11 @@ export default function PreviewPage() {
           title="Isi gift belum lengkap untuk Preview"
           description="Draf gift ini masih memiliki bagian wajib yang perlu diisi (seperti nama penerima, nama pengirim, baris pembuka, atau judul penutup). Lengkapi isiannya terlebih dahulu di Tautan Kelola agar Preview penuh dapat ditampilkan."
           manageHref={manageHref}
-          manageLabel="Lengkapi di Tautan Kelola"
+          manageLabel={
+            effectiveMode === "admin"
+              ? "Lengkapi di Edit Order (Mode Admin)"
+              : "Lengkapi di Tautan Kelola"
+          }
           trackHref={trackHref}
         />
       </ThemeProvider>
@@ -422,6 +465,8 @@ export default function PreviewPage() {
       <Watermark
         orderCode={preview.orderCode}
         backToManageHref={manageHref}
+        mode={effectiveMode}
+        status={preview.status}
       />
       <SceneRunner
         key={preview.orderCode}

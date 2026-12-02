@@ -25,7 +25,8 @@ export interface PhotoUploaderProps {
   polaroidPhotoIndex: number;
   maxPhotos: number;
   orderCode: string;
-  manageToken: string;
+  manageToken?: string;
+  adminSig?: string;
   onPhotosChange: (
     nextPhotos: OrderPhotoItem[],
     nextPhotoUrls: Record<string, string>,
@@ -89,7 +90,8 @@ export function PhotoUploader({
   polaroidPhotoIndex,
   maxPhotos,
   orderCode,
-  manageToken,
+  manageToken = "",
+  adminSig = "",
   onPhotosChange,
   onPolaroidIndexChange,
   onBusyChange,
@@ -110,6 +112,7 @@ export function PhotoUploader({
   const maxPhotosRef = useRef(maxPhotos);
   const orderCodeRef = useRef(orderCode);
   const manageTokenRef = useRef(manageToken);
+  const adminSigRef = useRef(adminSig);
   const onPhotosChangeRef = useRef(onPhotosChange);
   const onPolaroidIndexChangeRef = useRef(onPolaroidIndexChange);
   const onBusyChangeRef = useRef(onBusyChange);
@@ -138,6 +141,7 @@ export function PhotoUploader({
     maxPhotosRef.current = maxPhotos;
     orderCodeRef.current = orderCode;
     manageTokenRef.current = manageToken;
+    adminSigRef.current = adminSig;
     onPhotosChangeRef.current = onPhotosChange;
     onPolaroidIndexChangeRef.current = onPolaroidIndexChange;
     onBusyChangeRef.current = onBusyChange;
@@ -148,6 +152,7 @@ export function PhotoUploader({
     maxPhotos,
     orderCode,
     manageToken,
+    adminSig,
     onPhotosChange,
     onPolaroidIndexChange,
     onBusyChange,
@@ -206,7 +211,8 @@ export function PhotoUploader({
 
         const currentOrderCode = orderCodeRef.current.trim();
         const currentToken = manageTokenRef.current.trim();
-        if (!currentOrderCode || !currentToken) {
+        const currentAdminSig = adminSigRef.current.trim();
+        if (!currentOrderCode || (!currentToken && !currentAdminSig)) {
           updateQueue((prev) =>
             prev.map((item) =>
               item.localId === nextItem.localId
@@ -276,7 +282,9 @@ export function PhotoUploader({
 
         const uploadResult = await giftApi.uploadPhoto({
           orderCode: currentOrderCode,
-          token: currentToken,
+          ...(currentAdminSig
+            ? { adminSig: currentAdminSig }
+            : { token: currentToken }),
           filename: compressed.filename,
           mime: compressed.mime,
           dataBase64: compressed.dataBase64,
@@ -425,9 +433,13 @@ export function PhotoUploader({
     setDeletingAssetIds((prev) => ({ ...prev, [assetId]: true }));
 
     try {
+      const currentToken = manageTokenRef.current.trim();
+      const currentAdminSig = adminSigRef.current.trim();
       const result = await giftApi.deletePhoto({
         orderCode: orderCodeRef.current,
-        token: manageTokenRef.current,
+        ...(currentAdminSig
+          ? { adminSig: currentAdminSig }
+          : { token: currentToken }),
         assetId,
       });
 
@@ -503,6 +515,8 @@ export function PhotoUploader({
     }
   };
 
+  const hasCredential = Boolean(manageToken.trim() || adminSig.trim());
+
   return (
     <div className="space-y-4">
       <input
@@ -523,7 +537,7 @@ export function PhotoUploader({
             {photos.length} dari {maxPhotos} foto tersimpan
           </p>
           <p className="text-xs leading-relaxed text-[var(--muted)]">
-            {!orderCode || !manageToken
+            {!orderCode || !hasCredential
               ? "Menyiapkan draf order sebelum unggah foto dapat dimulai."
               : "Foto dikompresi otomatis lalu diunggah satu per satu (JPG, PNG, WebP)."}
           </p>
@@ -532,7 +546,7 @@ export function PhotoUploader({
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
-          disabled={remainingSlots <= 0 || !orderCode || !manageToken}
+          disabled={remainingSlots <= 0 || !orderCode || !hasCredential}
           className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-5 py-3 text-base font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
         >
           <ImagePlus className="h-4 w-4 shrink-0" aria-hidden="true" />

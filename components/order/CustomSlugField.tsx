@@ -16,6 +16,7 @@ export interface CustomSlugFieldProps {
   onChange: (next: string) => void;
   orderCode?: string;
   manageToken?: string;
+  adminSig?: string;
   id?: string;
   placeholder?: string;
 }
@@ -35,6 +36,7 @@ export function CustomSlugField({
   onChange,
   orderCode,
   manageToken,
+  adminSig,
   id,
   placeholder = "contoh: selamat-ulang-tahun-sari",
 }: CustomSlugFieldProps) {
@@ -126,10 +128,16 @@ export function CustomSlugField({
       forValue: validation.slug,
     });
 
+    const cleanAdminSig = adminSig?.trim() ?? "";
+    const cleanToken = manageToken?.trim() ?? "";
     const response = await giftApi.checkSlugAvailability({
       slug: validation.slug,
       excludeOrderCode: orderCode,
-      token: manageToken,
+      ...(cleanAdminSig
+        ? { adminSig: cleanAdminSig }
+        : cleanToken
+          ? { token: cleanToken }
+          : {}),
     });
 
     if (requestSeq !== requestSeqRef.current) {
