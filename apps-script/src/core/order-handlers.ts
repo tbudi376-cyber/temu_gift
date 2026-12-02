@@ -429,12 +429,20 @@ function recordOrderAuthFailure(
 ): void {
   checkAndConsumeRateLimit(
     cache,
-    { key: `order_auth_fail:${orderCode}`, ...ORDER_AUTH_FAIL_RATE_LIMIT },
+    {
+      key: `order_auth_fail:${orderCode}`,
+      ...ORDER_AUTH_FAIL_RATE_LIMIT,
+      atomic: true,
+    },
     nowMs,
   );
   checkAndConsumeRateLimit(
     cache,
-    { key: "order_auth_fail:global", ...ORDER_AUTH_FAIL_GLOBAL_RATE_LIMIT },
+    {
+      key: "order_auth_fail:global",
+      ...ORDER_AUTH_FAIL_GLOBAL_RATE_LIMIT,
+      atomic: true,
+    },
     nowMs,
   );
 }
@@ -553,6 +561,7 @@ function authorizeOrderAccess(
 
   const order = deps.repo.findOrderByCode(orderCode);
   if (!order) {
+    recordOrderAuthFailure(deps.cache, orderCode, nowMs);
     return {
       ok: false,
       response: errorResponse("NOT_FOUND", "Order tidak ditemukan."),

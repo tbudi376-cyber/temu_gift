@@ -369,7 +369,7 @@ describe("handleReport", () => {
     expect(repo.addReportRecord).not.toHaveBeenCalled();
   });
 
-  it("menerapkan rate limit per-gift 5/jam (report:${publicId}) sebelum rate limit global tanpa menghabiskan kuota global", () => {
+  it("menerapkan rate limit per-gift 5/jam (report:${cleanPid}, atomic: true) sebelum rate limit global tanpa menghabiskan kuota global", () => {
     const { deps, repo, cache } = makeFixture({
       gifts: [
         makeGift({ publicId: "pubspam00001", orderCode: "TW-SPM00001" }),
@@ -390,6 +390,7 @@ describe("handleReport", () => {
     }
 
     expect(cache.get("report:pubspam00001")).not.toBeNull();
+    expect(cache.withLockSpy).toHaveBeenCalledTimes(10);
     vi.clearAllMocks();
 
     const blocked = handleReport(
@@ -400,7 +401,9 @@ describe("handleReport", () => {
     if (!blocked.ok) {
       expect(blocked.error.code).toBe("RATE_LIMITED");
     }
-    expect(cache.withLockSpy).not.toHaveBeenCalled();
+    // Hanya perGiftRl (1x withLock); globalRl tidak dipanggil dan kuota global tetap 5
+    expect(cache.withLockSpy).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(cache.get("report:global") ?? "{}").count).toBe(5);
     expect(repo.findGiftBySlugOrPublicId).not.toHaveBeenCalled();
     expect(repo.addReportRecord).not.toHaveBeenCalled();
 
@@ -410,6 +413,27 @@ describe("handleReport", () => {
       deps,
     );
     expect(otherOk.ok).toBe(true);
+  });
+
+  it("menormalisasi segmen cache per-gift via sanitizeCacheSegment untuk karakter tidak aman dan panjang > 64", () => {
+    const { deps, cache } = makeFixture();
+
+    const dirtyRes = handleReport(
+      { publicId: "pub/gift?0001#x", reason: "spam_scam" },
+      deps,
+    );
+    expect(dirtyRes.ok).toBe(false);
+    expect(cache.get("report:pubgift0001x")).not.toBeNull();
+    expect(cache.get("report:pub/gift?0001#x")).toBeNull();
+
+    const longPid = "a".repeat(70);
+    const longRes = handleReport(
+      { publicId: longPid, reason: "spam_scam" },
+      deps,
+    );
+    expect(longRes.ok).toBe(false);
+    expect(cache.get(`report:${"a".repeat(64)}`)).not.toBeNull();
+    expect(cache.get(`report:${longPid}`)).toBeNull();
   });
 
   it("menerapkan rate limit global 20/jam (atomic: true via withLock) lintas gift dan menolak ke-21 dengan RATE_LIMITED", () => {
@@ -424,7 +448,7 @@ describe("handleReport", () => {
 
     const { deps, repo, cache } = makeFixture({ gifts, orders });
 
-    // 4 gift x 5 laporan = 20 laporan
+    // 4 gift x 5 laporan = 20 laporan (masing-masing 1x per-gift + 1x global = 40 withLock)
     for (let i = 0; i < 20; i += 1) {
       const giftIdx = Math.floor(i / 5);
       const res = handleReport(
@@ -434,7 +458,7 @@ describe("handleReport", () => {
       expect(res.ok).toBe(true);
     }
 
-    expect(cache.withLockSpy).toHaveBeenCalledTimes(20);
+    expect(cache.withLockSpy).toHaveBeenCalledTimes(40);
     vi.clearAllMocks();
 
     const blocked = handleReport(
@@ -445,7 +469,7 @@ describe("handleReport", () => {
     if (!blocked.ok) {
       expect(blocked.error.code).toBe("RATE_LIMITED");
     }
-    expect(cache.withLockSpy).toHaveBeenCalledTimes(1);
+    expect(cache.withLockSpy).toHaveBeenCalledTimes(2);
     expect(repo.findGiftBySlugOrPublicId).not.toHaveBeenCalled();
     expect(repo.addReportRecord).not.toHaveBeenCalled();
   });
@@ -483,8 +507,10 @@ describe("handleReport", () => {
       },
     ]);
 
-    // Kritis: cache.withLock harus selesai (enter -> exit) SEBELUM addReportRecord (tidak bersarang!)
+    // Kritis: setiap cache.withLock (per-gift lalu global) harus selesai SEBELUM addReportRecord (tidak bersarang!)
     expect(callOrder).toEqual([
+      "cache:withLock:enter",
+      "cache:withLock:exit",
       "cache:withLock:enter",
       "cache:withLock:exit",
       "repo:addReportRecord",

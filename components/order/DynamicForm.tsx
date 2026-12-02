@@ -900,6 +900,23 @@ export function DynamicForm({
         }
       }
 
+      if (mode === "admin") {
+        if (issues.length > 0 || !contentRes.success || !themeRes.success) {
+          return { ok: false, issues };
+        }
+
+        return {
+          ok: true,
+          parsedContent: contentRes.data,
+          parsedTheme: themeRes.data,
+          parsedBuyerName: "",
+          parsedBuyerWhatsapp: "",
+          parsedCustomSlug: "",
+          parsedPassword: "",
+          parsedPasswordHint: "",
+        };
+      }
+
       let parsedBuyerName = "";
       let parsedBuyerWhatsapp = "";
       if (requireBuyerContact) {

@@ -8,6 +8,7 @@ import {
   checkAndConsumeRateLimit,
   REPORT_GLOBAL_RATE_LIMIT,
   REPORT_PER_GIFT_RATE_LIMIT,
+  sanitizeCacheSegment,
 } from "./ratelimit";
 
 export const REPORT_REASONS = [
@@ -136,9 +137,10 @@ export function handleReport(
     }
   }
 
+  const cleanPid = sanitizeCacheSegment(publicId) || publicId;
   const perGiftRl = checkAndConsumeRateLimit(
     deps.cache,
-    { key: `report:${publicId}`, ...REPORT_PER_GIFT_RATE_LIMIT },
+    { key: `report:${cleanPid}`, ...REPORT_PER_GIFT_RATE_LIMIT, atomic: true },
     nowMs,
   );
   if (!perGiftRl.allowed) {

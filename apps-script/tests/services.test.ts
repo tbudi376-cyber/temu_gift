@@ -1433,8 +1433,10 @@ describe("Integrasi Layanan Apps Script (Fase 1 & Fase 2)", () => {
         "open",
         reportRes.data.createdAt,
       ]);
-      // Urutan LockService: lock 1 untuk rate limit global -> release -> lock 2 untuk addReportRecord -> setValues -> release
+      // Urutan LockService: lock 1 (rate limit per-gift) -> release -> lock 2 (rate limit global) -> release -> lock 3 (addReportRecord) -> setValues -> release
       expect(callLog).toEqual([
+        "tryLock",
+        "releaseLock",
         "tryLock",
         "releaseLock",
         "tryLock",

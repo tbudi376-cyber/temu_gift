@@ -2237,6 +2237,43 @@ describe("Security Hardening [MED-1] (Task 0 Fase 3)", () => {
     expect(fixture.repo.findOrderByCode).not.toHaveBeenCalled();
   });
 
+  it("KEAMANAN [MED-1]: authorizeOrderAccess mencatat kegagalan auth atomik untuk orderCode yang tidak ditemukan (mencegah probing) dan menolak RATE_LIMITED pada percobaan ke-16", () => {
+    const fixture = makeOrderFixture();
+    const withLockSpy = vi.fn((fn: () => unknown) => fn());
+    const baseCache = fixture.deps.cache;
+    fixture.deps.cache = {
+      get: baseCache.get.bind(baseCache),
+      put: baseCache.put.bind(baseCache),
+      withLock: <T>(fn: () => T): T => withLockSpy(fn) as T,
+    };
+
+    const unknownCode = "TW-N2P34567";
+    for (let i = 0; i < 15; i += 1) {
+      const res = handleGetOrder(
+        { orderCode: unknownCode, token: "token-probing" },
+        fixture.deps,
+      );
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.error.code).toBe("NOT_FOUND");
+      }
+    }
+
+    // 15 kegagalan x 2 (per-order + global) = 30 panggilan cache.withLock
+    expect(withLockSpy).toHaveBeenCalledTimes(30);
+
+    vi.clearAllMocks();
+    const blocked = handleGetOrder(
+      { orderCode: unknownCode, token: "token-probing" },
+      fixture.deps,
+    );
+    expect(blocked.ok).toBe(false);
+    if (!blocked.ok) {
+      expect(blocked.error.code).toBe("RATE_LIMITED");
+    }
+    expect(fixture.repo.findOrderByCode).not.toHaveBeenCalled();
+  });
+
   it("handleSaveOrder menolak RATE_LIMITED setelah melampaui SAVE_ORDER_RATE_LIMIT (90/10 menit per order)", () => {
     const fixture = makeOrderFixture();
     const created = createOrderForTest(fixture);

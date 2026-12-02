@@ -141,7 +141,7 @@ function parseRateLimitRecord(raw: string | null): RateLimitRecord | null {
   }
 }
 
-function sanitizeCacheSegment(raw: string): string {
+export function sanitizeCacheSegment(raw: string): string {
   if (typeof raw !== "string") {
     return "";
   }
