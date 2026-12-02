@@ -215,6 +215,116 @@ describe("handleGetPublicConfig", () => {
     expect(res3.ok).toBe(true);
     expect(repo.readSettingsMap).toHaveBeenCalledTimes(2);
   });
+
+  it("membaca seluruh kunci Settings kustom, mengurutkan template aktif, dan menyaring Music hanya isActive === true", () => {
+    const rawTracks: MusicTrackRecord[] = [
+      {
+        trackId: "trk_aktif_1",
+        title: "Senja Pelan",
+        artist: "Studio Fiktif A",
+        licenseSource: "CC0",
+        licenseUrl: "https://example.test/cc0-1",
+        filePath: "/music/senja-pelan.mp3",
+        mood: "hangat",
+        durationSec: 110,
+        isActive: true,
+      },
+      {
+        trackId: "trk_nonaktif_2",
+        title: "Arsip Lama",
+        artist: "Studio Fiktif B",
+        licenseSource: "CC-BY",
+        licenseUrl: "https://example.test/ccby-2",
+        filePath: "/music/arsip-lama.mp3",
+        mood: "tenang",
+        durationSec: 95,
+        isActive: false,
+      },
+      {
+        trackId: "trk_aktif_3",
+        title: "Pagi Cerah",
+        artist: "Studio Fiktif C",
+        licenseSource: "CC0",
+        licenseUrl: "https://example.test/cc0-3",
+        filePath: "/music/pagi-cerah.mp3",
+        mood: "ceria",
+        durationSec: 130,
+        isActive: true,
+      },
+    ];
+    const rawTemplates: TemplateRecord[] = [
+      {
+        id: "letter-v2",
+        name: "Letter",
+        description: "Surat",
+        schemaVersion: 1,
+        isActive: true,
+        sortOrder: 2,
+      },
+      {
+        id: "inactive-tpl",
+        name: "Nonaktif",
+        description: "Tidak tampil",
+        schemaVersion: 1,
+        isActive: false,
+        sortOrder: 0,
+      },
+      {
+        id: "birthday-story",
+        name: "Birthday Story",
+        description: "Kejutan ulang tahun",
+        schemaVersion: 1,
+        isActive: true,
+        sortOrder: 1,
+      },
+    ];
+
+    const { deps, repo } = makeFixture({
+      settings: {
+        price_idr: "49000",
+        admin_wa: "  628999888777  ",
+        qris_url: "  https://example.test/qris-baru.png  ",
+        pay_instructions: "  Scan QRIS lalu unggah bukti bayar.  ",
+        terms_version: "  2026-12-v2  ",
+        active_days: "180",
+        draft_days: "14",
+        grace_days: "45",
+      },
+      templates: rawTemplates,
+      musicTracks: rawTracks,
+    });
+    // Simulasikan repo yang mengembalikan campuran aktif & nonaktif untuk memastikan filter defensif di handler
+    repo.listActiveMusicTracks = vi.fn(() => rawTracks);
+    repo.listActiveTemplates = vi.fn(() => rawTemplates);
+
+    const res = handleGetPublicConfig(deps);
+    expect(res.ok).toBe(true);
+    if (!res.ok) {
+      throw new Error("Seharusnya mengembalikan konfigurasi publik");
+    }
+    expect(res.data).toEqual({
+      priceIdr: 49000,
+      adminWa: "628999888777",
+      qrisUrl: "https://example.test/qris-baru.png",
+      payInstructions: "Scan QRIS lalu unggah bukti bayar.",
+      termsVersion: "2026-12-v2",
+      activeDays: 180,
+      draftDays: 14,
+      graceDays: 45,
+      templates: [
+        expect.objectContaining({ id: "birthday-story", sortOrder: 1 }),
+        expect.objectContaining({ id: "letter-v2", sortOrder: 2 }),
+      ],
+      musicTracks: [
+        expect.objectContaining({ trackId: "trk_aktif_1", isActive: true }),
+        expect.objectContaining({ trackId: "trk_aktif_3", isActive: true }),
+      ],
+    });
+    expect(res.data.musicTracks.map((m) => m.trackId)).toEqual([
+      "trk_aktif_1",
+      "trk_aktif_3",
+    ]);
+  });
 });
 
 describe("handleGetGift", () => {
@@ -1247,6 +1357,94 @@ describe("handleView", () => {
       expect(ignored).toEqual({ ok: true, data: { counted: false } });
     }
     expect(repo.incrementGiftViewCount).toHaveBeenCalledTimes(2);
+  });
+
+  it("memperbarui view_count, first_viewed_at, dan last_viewed_at secara akurat serta mengabaikan order status suspended/expired", () => {
+    const activeGift: GiftRecord = {
+      publicId: "pub_counter_1",
+      orderCode: "TW-CNT1",
+      customSlug: "slug-cnt-1",
+      contentJson: makeSampleContentJson(),
+      themeJson: "",
+      passwordHash: "",
+      passwordSalt: "",
+      passwordHint: "",
+      activatedAt: new Date(BASE_NOW_MS - 5_000).toISOString(),
+      expiresAt: futureIso,
+      isSuspended: false,
+      viewCount: 0,
+      firstViewedAt: "",
+      lastViewedAt: "",
+    };
+    const suspendedOrderGift: GiftRecord = {
+      ...activeGift,
+      publicId: "pub_order_susp",
+      orderCode: "TW-CNT2",
+      customSlug: "slug-cnt-2",
+    };
+    const expiredOrderGift: GiftRecord = {
+      ...activeGift,
+      publicId: "pub_order_exp",
+      orderCode: "TW-CNT3",
+      customSlug: "slug-cnt-3",
+    };
+
+    const { deps, advanceMs } = makeFixture({
+      gifts: [activeGift, suspendedOrderGift, expiredOrderGift],
+      orders: [
+        { orderCode: "TW-CNT1", templateId: "birthday-story", status: "active", publicId: "pub_counter_1" },
+        { orderCode: "TW-CNT2", templateId: "birthday-story", status: "suspended", publicId: "pub_order_susp" },
+        { orderCode: "TW-CNT3", templateId: "birthday-story", status: "expired", publicId: "pub_order_exp" },
+      ],
+    });
+
+    const t0Iso = new Date(BASE_NOW_MS).toISOString();
+    expect(
+      handleView({ publicId: "pub_counter_1", viewerKey: "vk_satu" }, deps),
+    ).toEqual({ ok: true, data: { counted: true } });
+    expect(activeGift.viewCount).toBe(1);
+    expect(activeGift.firstViewedAt).toBe(t0Iso);
+    expect(activeGift.lastViewedAt).toBe(t0Iso);
+
+    // Dedupe dalam 30 menit -> timestamp tidak berubah
+    advanceMs(15 * 60 * 1000);
+    expect(
+      handleView({ publicId: "pub_counter_1", viewerKey: "vk_satu" }, deps),
+    ).toEqual({ ok: true, data: { counted: false } });
+    expect(activeGift.viewCount).toBe(1);
+    expect(activeGift.firstViewedAt).toBe(t0Iso);
+    expect(activeGift.lastViewedAt).toBe(t0Iso);
+
+    // Viewer berbeda dalam 30 menit -> dihitung, firstViewedAt tetap t0, lastViewedAt diperbarui
+    const t1Iso = new Date(BASE_NOW_MS + 15 * 60 * 1000).toISOString();
+    expect(
+      handleView({ publicId: "pub_counter_1", viewerKey: "vk_dua" }, deps),
+    ).toEqual({ ok: true, data: { counted: true } });
+    expect(activeGift.viewCount).toBe(2);
+    expect(activeGift.firstViewedAt).toBe(t0Iso);
+    expect(activeGift.lastViewedAt).toBe(t1Iso);
+
+    // Setelah lewat 30 menit dari t0 -> vk_satu dihitung lagi
+    advanceMs(16 * 60 * 1000);
+    const t2Iso = new Date(BASE_NOW_MS + 31 * 60 * 1000).toISOString();
+    expect(
+      handleView({ publicId: "pub_counter_1", viewerKey: "vk_satu" }, deps),
+    ).toEqual({ ok: true, data: { counted: true } });
+    expect(activeGift.viewCount).toBe(3);
+    expect(activeGift.firstViewedAt).toBe(t0Iso);
+    expect(activeGift.lastViewedAt).toBe(t2Iso);
+
+    // Order berstatus suspended atau expired tetap diabaikan
+    expect(
+      handleView({ publicId: "pub_order_susp", viewerKey: "vk_x" }, deps),
+    ).toEqual({ ok: true, data: { counted: false } });
+    expect(
+      handleView({ publicId: "pub_order_exp", viewerKey: "vk_y" }, deps),
+    ).toEqual({ ok: true, data: { counted: false } });
+    expect(suspendedOrderGift.viewCount).toBe(0);
+    expect(suspendedOrderGift.firstViewedAt).toBe("");
+    expect(expiredOrderGift.viewCount).toBe(0);
+    expect(expiredOrderGift.firstViewedAt).toBe("");
   });
 
   it("KEAMANAN [MED-1]: handleView menolak RATE_LIMITED setelah melewati VIEW_PER_GIFT_RATE_LIMIT (120) meski viewerKey berbeda-beda tanpa membaca repo", () => {

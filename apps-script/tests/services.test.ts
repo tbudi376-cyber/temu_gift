@@ -1256,7 +1256,7 @@ describe("Integrasi Layanan Apps Script (Fase 1 & Fase 2)", () => {
   });
 
   describe("Code.ts — doGet, doPost, CacheService", () => {
-    it("doGet ?action=ping mengembalikan phase: 2 dan menolak action lain", async () => {
+    it("doGet ?action=ping mengembalikan phase: 3 dan menolak action lain", async () => {
       setupGasGlobals();
       const { doGet } = await import("../src/Code");
 
@@ -1264,7 +1264,7 @@ describe("Integrasi Layanan Apps Script (Fase 1 & Fase 2)", () => {
         doGet({ parameter: { action: "ping" } } as unknown as GoogleAppsScript.Events.DoGet).getContent(),
       );
       expect(pingOut.ok).toBe(true);
-      expect(pingOut.data.phase).toBe(2);
+      expect(pingOut.data.phase).toBe(3);
       expect(pingOut.data.method).toBe("GET");
 
       const badOut = JSON.parse(
@@ -1274,9 +1274,18 @@ describe("Integrasi Layanan Apps Script (Fase 1 & Fase 2)", () => {
       expect(badOut.error.code).toBe("INVALID_INPUT");
     });
 
-    it("doPost merutekan ping, getPublicConfig, getGift, unlock, view dan menolak action unknown/spike", async () => {
+    it("doPost merutekan ping, getPublicConfig, getGift, unlock, view, report dan menolak action unknown/spike", async () => {
       const sheets = createEmptyDbSheets();
-      sheets.Settings.rows.push(["price_idr", "35000"]);
+      sheets.Settings.rows.push(
+        ["price_idr", "35000"],
+        ["admin_wa", "6281234567890"],
+        ["qris_url", "https://example.test/qris.png"],
+        ["pay_instructions", "Transfer sesuai nominal dan kirim bukti."],
+        ["terms_version", "2026-12-v1"],
+        ["active_days", "365"],
+        ["draft_days", "7"],
+        ["grace_days", "30"],
+      );
       sheets.Templates.rows.push([
         "birthday-story",
         "Birthday Story",
@@ -1285,10 +1294,41 @@ describe("Integrasi Layanan Apps Script (Fase 1 & Fase 2)", () => {
         true,
         1,
       ]);
+      sheets.Music.rows.push(
+        [
+          "trk_pagi",
+          "Pagi Hangat",
+          "Studio Fiktif",
+          "CC0",
+          "https://example.test/cc0",
+          "/music/pagi-hangat.mp3",
+          "hangat",
+          120,
+          true,
+        ],
+        [
+          "trk_nonaktif",
+          "Lagu Nonaktif",
+          "Studio Fiktif",
+          "CC0",
+          "https://example.test/cc0-off",
+          "/music/nonaktif.mp3",
+          "tenang",
+          90,
+          false,
+        ],
+      );
 
-      const { cacheMap } = setupGasGlobals({
+      const { cacheMap, callLog } = setupGasGlobals({
         sheets,
-        scriptProperties: { HMAC_SECRET: VALID_SECRET },
+        scriptProperties: {
+          HMAC_SECRET: VALID_SECRET,
+          TURNSTILE_SECRET: "ts-secret-demo",
+        },
+        urlFetchHandler: () => ({
+          getResponseCode: () => 200,
+          getContentText: () => JSON.stringify({ success: true }),
+        }),
       });
 
       const { seedDemoBirthdayStoryGifts } = await import("../src/sheets");
@@ -1304,11 +1344,22 @@ describe("Integrasi Layanan Apps Script (Fase 1 & Fase 2)", () => {
 
       const pingRes = post({ action: "ping" });
       expect(pingRes.ok).toBe(true);
-      expect(pingRes.data.phase).toBe(2);
+      expect(pingRes.data.phase).toBe(3);
 
       const cfgRes = post({ action: "getPublicConfig" });
       expect(cfgRes.ok).toBe(true);
-      expect(cfgRes.data.priceIdr).toBe(35000);
+      expect(cfgRes.data).toMatchObject({
+        priceIdr: 35000,
+        adminWa: "6281234567890",
+        qrisUrl: "https://example.test/qris.png",
+        payInstructions: "Transfer sesuai nominal dan kirim bukti.",
+        termsVersion: "2026-12-v1",
+        activeDays: 365,
+        draftDays: 7,
+        graceDays: 30,
+      });
+      expect(cfgRes.data.musicTracks).toHaveLength(1);
+      expect(cfgRes.data.musicTracks[0].trackId).toBe("trk_pagi");
       expect(cacheMap.get("public_config_v1")?.ttl).toBe(300);
 
       const lockedRes = post({ action: "getGift", slug: "demo-sari-kunci" });
@@ -1341,6 +1392,56 @@ describe("Integrasi Layanan Apps Script (Fase 1 & Fase 2)", () => {
       expect(viewRes.ok).toBe(true);
       expect(viewRes.data.counted).toBe(true);
 
+      // Verifikasi baris tab Gifts mencatat view_count, first_viewed_at, last_viewed_at
+      const openGiftRow = sheets.Gifts.rows.find((r) => r[0] === "demo-sari-bimo");
+      expect(openGiftRow).toBeDefined();
+      expect(openGiftRow![11]).toBe(1);
+      expect(typeof openGiftRow![12]).toBe("string");
+      expect(String(openGiftRow![12]).length).toBeGreaterThan(0);
+      expect(openGiftRow![13]).toBe(openGiftRow![12]);
+
+      // Dedupe 30 menit untuk viewerKey sama tidak menambah view_count
+      const dupViewRes = post({
+        action: "view",
+        publicId: "demo-sari-bimo",
+        viewerKey: "viewer-abc",
+      });
+      expect(dupViewRes).toEqual({ ok: true, data: { counted: false } });
+      expect(openGiftRow![11]).toBe(1);
+
+      // Action report: simpan ke tab Reports & kunci LockService berurutan (TIDAK bersarang)
+      callLog.length = 0;
+      const reportRes = post({
+        action: "report",
+        publicId: "demo-sari-bimo",
+        reason: "unauthorized_photo",
+        note: "Foto diunggah tanpa izin",
+        turnstileToken: "ts-token-ok",
+      });
+      expect(reportRes.ok).toBe(true);
+      expect(reportRes.data.reportId).toMatch(
+        /^rpt_[23456789abcdefghjkmnpqrstuvwxyz]{12}$/,
+      );
+      expect(reportRes.data.status).toBe("open");
+      expect(typeof reportRes.data.createdAt).toBe("string");
+      expect(sheets.Reports.rows).toHaveLength(2);
+      expect(sheets.Reports.rows[1]).toEqual([
+        reportRes.data.reportId,
+        "demo-sari-bimo",
+        "unauthorized_photo",
+        "Foto diunggah tanpa izin",
+        "open",
+        reportRes.data.createdAt,
+      ]);
+      // Urutan LockService: lock 1 untuk rate limit global -> release -> lock 2 untuk addReportRecord -> setValues -> release
+      expect(callLog).toEqual([
+        "tryLock",
+        "releaseLock",
+        "tryLock",
+        "setValues:Reports",
+        "releaseLock",
+      ]);
+
       const unknownRes = post({ action: "spike_latency" });
       expect(unknownRes).toEqual({
         ok: false,
@@ -1349,6 +1450,108 @@ describe("Integrasi Layanan Apps Script (Fase 1 & Fase 2)", () => {
           message: "Action tidak dikenali.",
         },
       });
+    });
+
+    it("doPost action view mengabaikan gift suspended dan expired tanpa menulis ke tab Gifts", async () => {
+      const sheets = createEmptyDbSheets();
+      const futureIso = new Date(Date.now() + 30 * 86_400_000).toISOString();
+      const pastIso = new Date(Date.now() - 86_400_000).toISOString();
+      sheets.Orders.rows.push(
+        [
+          "TW-SUSP0001",
+          "birthday-story",
+          "active",
+          "hash1",
+          "Pembeli 1",
+          "628111111111",
+          35000,
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          pastIso,
+          pastIso,
+          "pidsusp00001",
+          "",
+          "",
+        ],
+        [
+          "TW-EXPD0002",
+          "birthday-story",
+          "active",
+          "hash2",
+          "Pembeli 2",
+          "628222222222",
+          35000,
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          pastIso,
+          pastIso,
+          "pidexpd00002",
+          "",
+          "",
+        ],
+      );
+      sheets.Gifts.rows.push(
+        [
+          "pidsusp00001",
+          "TW-SUSP0001",
+          "slug-susp-1",
+          "{}",
+          "{}",
+          "",
+          "",
+          "",
+          pastIso,
+          futureIso,
+          true,
+          0,
+          "",
+          "",
+        ],
+        [
+          "pidexpd00002",
+          "TW-EXPD0002",
+          "slug-expd-2",
+          "{}",
+          "{}",
+          "",
+          "",
+          "",
+          pastIso,
+          pastIso,
+          false,
+          0,
+          "",
+          "",
+        ],
+      );
+
+      setupGasGlobals({
+        sheets,
+        scriptProperties: { HMAC_SECRET: VALID_SECRET },
+      });
+      const { doPost } = await import("../src/Code");
+      const post = (payload: Record<string, unknown>) =>
+        JSON.parse(
+          doPost({
+            postData: { contents: JSON.stringify(payload) },
+          } as GoogleAppsScript.Events.DoPost).getContent(),
+        );
+
+      expect(
+        post({ action: "view", publicId: "pidsusp00001", viewerKey: "vk_1" }),
+      ).toEqual({ ok: true, data: { counted: false } });
+      expect(
+        post({ action: "view", publicId: "pidexpd00002", viewerKey: "vk_2" }),
+      ).toEqual({ ok: true, data: { counted: false } });
+      expect(sheets.Gifts.setValuesCalls).toHaveLength(0);
     });
 
     it("CacheStore wrapper tetap aman saat CacheService null atau put melempar error", async () => {

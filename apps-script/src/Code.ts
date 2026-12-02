@@ -36,6 +36,7 @@ import {
   handleUploadPhoto,
 } from "./core/order-handlers";
 import type { CacheStore } from "./core/ratelimit";
+import { handleReport, type ReportHandlerDeps } from "./core/report-handler";
 import {
   cleanupOrphanDriveFiles,
   installOrCheckDailyCronTrigger,
@@ -111,7 +112,7 @@ export function createGasCacheStore(): CacheStore {
   };
 }
 
-function createOrderHandlerDeps(): OrderHandlerDeps {
+function createOrderHandlerDeps(): OrderHandlerDeps & ReportHandlerDeps {
   return {
     repo: createSheetsRepository(),
     drive: createDriveOrderStore(),
@@ -143,7 +144,7 @@ export function doGet(
     okResponse({
       status: "ok",
       service: "temu-waktu-gift",
-      phase: 2,
+      phase: 3,
       method: "GET",
       timestamp: new Date().toISOString(),
       serverMs: Date.now() - started,
@@ -171,7 +172,7 @@ export function doPost(
           okResponse({
             status: "ok",
             service: "temu-waktu-gift",
-            phase: 2,
+            phase: 3,
             method: "POST",
             timestamp: new Date().toISOString(),
             serverMs: Date.now() - started,
@@ -209,6 +210,8 @@ export function doPost(
         return jsonOutput(
           handleCheckSlugAvailability(body, createOrderHandlerDeps()),
         );
+      case "report":
+        return jsonOutput(handleReport(body, createOrderHandlerDeps()));
       default:
         return jsonOutput(
           errorResponse("INVALID_INPUT", "Action tidak dikenali."),
