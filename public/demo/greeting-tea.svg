@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600" role="img" aria-label="Ilustrasi teko dan cangkir teh hangat di atas taplak lembut">
+  <defs>
+    <linearGradient id="tea-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F6F7F1"/>
+      <stop offset="100%" stop-color="#E5ECE0"/>
+    </linearGradient>
+    <linearGradient id="tea-cloth" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FDFBF7"/>
+      <stop offset="100%" stop-color="#EFE7DA"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="600" fill="url(#tea-bg)"/>
+  <rect x="0" y="380" width="800" height="220" fill="url(#tea-cloth)"/>
+  <ellipse cx="290" cy="445" rx="115" ry="26" fill="#C9C5B9" opacity="0.38"/>
+  <ellipse cx="520" cy="462" rx="92" ry="22" fill="#C9C5B9" opacity="0.38"/>
+  <path d="M210 345 C210 278 370 278 370 345 C370 408 334 436 290 436 C246 436 210 408 210 345 Z" fill="#81A88D"/>
+  <path d="M366 322 C406 322 408 386 362 392" fill="none" stroke="#81A88D" stroke-width="14" stroke-linecap="round"/>
+  <path d="M214 352 L166 322 C158 317 166 306 175 312 L222 332 Z" fill="#81A88D"/>
+  <ellipse cx="290" cy="296" rx="44" ry="12" fill="#6C9478"/>
+  <circle cx="290" cy="280" r="11" fill="#F2DFC4"/>
+  <ellipse cx="520" cy="448" rx="82" ry="20" fill="#FFFDF9"/>
+  <path d="M466 380 L574 380 L562 428 C558 442 482 442 478 428 Z" fill="#FFFDF9"/>
+  <path d="M572 392 C594 392 594 422 568 424" fill="none" stroke="#FFFDF9" stroke-width="9" stroke-linecap="round"/>
+  <ellipse cx="520" cy="380" rx="54" ry="12" fill="#E6B87D"/>
+  <path d="M506 355 C498 334 516 320 506 296" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" opacity="0.78"/>
+  <path d="M532 356 C524 336 542 322 532 302" fill="none" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round" opacity="0.65"/>
+  <path d="M422 486 C430 470 448 470 456 486 C444 494 434 494 422 486 Z" fill="#709B7D"/>
+  <path d="M454 492 C464 478 480 480 486 494 C472 500 462 498 454 492 Z" fill="#8BB396"/>
+</svg>

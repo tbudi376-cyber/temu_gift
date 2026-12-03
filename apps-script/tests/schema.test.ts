@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  DEFAULT_MUSIC_ROWS,
   DEFAULT_SETTINGS_ROWS,
   DEFAULT_TEMPLATES_ROWS,
   SHEET_SCHEMAS,
@@ -137,6 +138,26 @@ describe("SHEET_SCHEMAS", () => {
     ]);
     for (const row of DEFAULT_SETTINGS_ROWS) {
       expect(row).toHaveLength(settingsSchema!.headers.length);
+    }
+  });
+
+  it("menyiapkan DEFAULT_MUSIC_ROWS dengan 2 lagu orisinal CC0 sesuai skema 9 kolom tab Music", () => {
+    const musicSchema = SHEET_SCHEMAS.find((s) => s.name === "Music");
+    expect(musicSchema).toBeDefined();
+    expect(DEFAULT_MUSIC_ROWS).toHaveLength(2);
+    expect(DEFAULT_MUSIC_ROWS.map((row) => row[0])).toEqual([
+      "tw-hangat-senja",
+      "tw-langkah-manis",
+    ]);
+
+    for (const row of DEFAULT_MUSIC_ROWS) {
+      expect(row).toHaveLength(musicSchema!.headers.length);
+      expect(row[3].trim().length).toBeGreaterThan(0);
+      expect(row[4].trim().length).toBeGreaterThan(0);
+      expect(row[5].startsWith("/music/")).toBe(true);
+      expect(row[5].endsWith(".mp3")).toBe(true);
+      expect(row[7]).toBeGreaterThan(0);
+      expect(row[8]).toBe(true);
     }
   });
 });

@@ -47,6 +47,7 @@ import { createDriveOrderStore } from "./drive";
 import {
   cleanupLiveTestOrders,
   createSheetsRepository,
+  seedDefaultMusicTracks,
   seedDemoBirthdayStoryGifts,
   setupDatabase,
 } from "./sheets";
@@ -144,7 +145,7 @@ export function doGet(
     okResponse({
       status: "ok",
       service: "temu-waktu-gift",
-      phase: 3,
+      phase: 4,
       method: "GET",
       timestamp: new Date().toISOString(),
       serverMs: Date.now() - started,
@@ -172,7 +173,7 @@ export function doPost(
           okResponse({
             status: "ok",
             service: "temu-waktu-gift",
-            phase: 3,
+            phase: 4,
             method: "POST",
             timestamp: new Date().toISOString(),
             serverMs: Date.now() - started,
@@ -233,6 +234,7 @@ export function doPost(
 
 export {
   setupDatabase,
+  seedDefaultMusicTracks,
   seedDemoBirthdayStoryGifts,
   cleanupLiveTestOrders,
   onOpen,

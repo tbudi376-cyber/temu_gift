@@ -20,6 +20,7 @@ await build({
       "function doGet(e) { return __TemuWaktuApp.doGet(e); }",
       "function doPost(e) { return __TemuWaktuApp.doPost(e); }",
       "function setupDatabase() { return __TemuWaktuApp.setupDatabase(); }",
+      "function seedDefaultMusicTracks() { return __TemuWaktuApp.seedDefaultMusicTracks(); }",
       "function seedDemoBirthdayStoryGifts() { return __TemuWaktuApp.seedDemoBirthdayStoryGifts(); }",
       "function cleanupLiveTestOrders(orderCodes) { return __TemuWaktuApp.cleanupLiveTestOrders(orderCodes); }",
       "function onOpen() { return __TemuWaktuApp.onOpen(); }",

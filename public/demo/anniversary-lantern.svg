@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600" role="img" aria-label="Ilustrasi lentera langit malam yang bercahaya di atas danau tenang">
+  <defs>
+    <linearGradient id="lantern-sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#19192C"/>
+      <stop offset="65%" stop-color="#2B2945"/>
+      <stop offset="100%" stop-color="#433856"/>
+    </linearGradient>
+    <linearGradient id="lantern-water" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#282640"/>
+      <stop offset="100%" stop-color="#161628"/>
+    </linearGradient>
+    <radialGradient id="lantern-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFD166" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#FFD166" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="800" height="440" fill="url(#lantern-sky)"/>
+  <rect y="440" width="800" height="160" fill="url(#lantern-water)"/>
+  <circle cx="120" cy="90" r="2.5" fill="#FFF6D6" opacity="0.8"/>
+  <circle cx="240" cy="65" r="2" fill="#FFF6D6" opacity="0.7"/>
+  <circle cx="660" cy="82" r="2.5" fill="#FFF6D6" opacity="0.8"/>
+  <circle cx="570" cy="140" r="2" fill="#FFF6D6" opacity="0.6"/>
+  <circle cx="715" cy="185" r="2.5" fill="#FFF6D6" opacity="0.75"/>
+  <circle cx="265" cy="235" r="90" fill="url(#lantern-glow)"/>
+  <path d="M235 190 C235 170 295 170 295 190 L286 258 L244 258 Z" fill="#F4A261"/>
+  <ellipse cx="265" cy="258" rx="21" ry="6" fill="#FFE8A3"/>
+  <circle cx="445" cy="155" r="105" fill="url(#lantern-glow)"/>
+  <path d="M408 104 C408 80 482 80 482 104 L471 186 L419 186 Z" fill="#E76F51"/>
+  <ellipse cx="445" cy="186" rx="26" ry="7" fill="#FFE8A3"/>
+  <circle cx="590" cy="265" r="78" fill="url(#lantern-glow)"/>
+  <path d="M565 228 C565 212 615 212 615 228 L607 284 L573 284 Z" fill="#F4A261"/>
+  <ellipse cx="590" cy="284" rx="17" ry="5" fill="#FFE8A3"/>
+  <circle cx="155" cy="315" r="56" fill="url(#lantern-glow)"/>
+  <path d="M138 288 C138 276 172 276 172 288 L166 326 L144 326 Z" fill="#E9C46A"/>
+  <path d="M0 440 Q210 412 415 440 T800 432 L800 448 L0 448 Z" fill="#18182A"/>
+  <ellipse cx="265" cy="495" rx="34" ry="8" fill="#FFD166" opacity="0.22"/>
+  <ellipse cx="445" cy="515" rx="42" ry="10" fill="#F4A261" opacity="0.24"/>
+  <ellipse cx="590" cy="488" rx="28" ry="7" fill="#FFD166" opacity="0.2"/>
+</svg>

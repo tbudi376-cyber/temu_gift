@@ -1253,10 +1253,90 @@ describe("Integrasi Layanan Apps Script (Fase 1 & Fase 2)", () => {
       expect(sheets.Orders.rows).toHaveLength(4);
       expect(sheets.Gifts.rows).toHaveLength(4);
     });
+
+    it("seedDefaultMusicTracks memakai LockService, mengisi 2 lagu default saat Music kosong, dan idempoten saat dipanggil ulang", async () => {
+      const sheets = createEmptyDbSheets();
+      const customTrack = [
+        "trk_custom",
+        "Lagu Khusus",
+        "Pengguna",
+        "CC0",
+        "https://creativecommons.org/publicdomain/zero/1.0/",
+        "/music/khusus.mp3",
+        "Tenang",
+        30,
+        true,
+      ];
+      sheets.Music.rows.push(customTrack);
+
+      const { lockObj } = setupGasGlobals({ sheets, lockAcquired: true });
+      const { seedDefaultMusicTracks, createSheetsRepository } = await import(
+        "../src/sheets"
+      );
+
+      const firstRun = seedDefaultMusicTracks();
+      expect(firstRun.ok).toBe(true);
+      expect(firstRun.added).toBe(2);
+      expect(firstRun.skipped).toEqual([]);
+      expect(typeof firstRun.timestamp).toBe("string");
+      expect(lockObj.tryLock).toHaveBeenCalledWith(15_000);
+      expect(lockObj.releaseLock).toHaveBeenCalledTimes(1);
+
+      expect(sheets.Music.rows).toHaveLength(4);
+      expect(sheets.Music.rows[1]).toEqual(customTrack);
+
+      const repo = createSheetsRepository();
+      const tracks = repo.listActiveMusicTracks();
+      expect(tracks.map((t) => t.trackId)).toEqual([
+        "trk_custom",
+        "tw-hangat-senja",
+        "tw-langkah-manis",
+      ]);
+
+      const secondRun = seedDefaultMusicTracks();
+      expect(secondRun.ok).toBe(true);
+      expect(secondRun.added).toBe(0);
+      expect(secondRun.skipped).toEqual(["tw-hangat-senja", "tw-langkah-manis"]);
+      expect(sheets.Music.rows).toHaveLength(4);
+      expect(lockObj.releaseLock).toHaveBeenCalledTimes(2);
+    });
+
+    it("seedDefaultMusicTracks melempar SERVER_BUSY bila LockService gagal dan diekspor dari Code.ts", async () => {
+      const sheets = createEmptyDbSheets();
+      setupGasGlobals({ sheets, lockAcquired: false });
+      const { seedDefaultMusicTracks } = await import("../src/Code");
+      expect(() => seedDefaultMusicTracks()).toThrow(/SERVER_BUSY/);
+    });
+
+    it("seedDefaultMusicTracks hanya menambah track yang belum ada (partial seed) dan menolak bila tab Music belum ada", async () => {
+      const sheets = createEmptyDbSheets();
+      sheets.Music.rows.push([
+        "tw-hangat-senja",
+        "Hangat Senja",
+        "Temu Waktu Studio",
+        "CC0 1.0 / Orisinal Temu Waktu Gift",
+        "https://creativecommons.org/publicdomain/zero/1.0/",
+        "/music/hangat-senja.mp3",
+        "Hangat & Tenang",
+        16,
+        true,
+      ]);
+
+      setupGasGlobals({ sheets, lockAcquired: true });
+      const { seedDefaultMusicTracks } = await import("../src/sheets");
+      const partial = seedDefaultMusicTracks();
+      expect(partial.added).toBe(1);
+      expect(partial.skipped).toEqual(["tw-hangat-senja"]);
+      expect(sheets.Music.rows).toHaveLength(3);
+      expect(sheets.Music.rows[2][0]).toBe("tw-langkah-manis");
+
+      delete sheets.Music;
+      expect(() => seedDefaultMusicTracks()).toThrow(/Tab Music belum tersedia/);
+    });
   });
 
   describe("Code.ts — doGet, doPost, CacheService", () => {
-    it("doGet ?action=ping mengembalikan phase: 3 dan menolak action lain", async () => {
+    it("doGet ?action=ping mengembalikan phase: 4 dan menolak action lain", async () => {
       setupGasGlobals();
       const { doGet } = await import("../src/Code");
 
@@ -1264,7 +1344,7 @@ describe("Integrasi Layanan Apps Script (Fase 1 & Fase 2)", () => {
         doGet({ parameter: { action: "ping" } } as unknown as GoogleAppsScript.Events.DoGet).getContent(),
       );
       expect(pingOut.ok).toBe(true);
-      expect(pingOut.data.phase).toBe(3);
+      expect(pingOut.data.phase).toBe(4);
       expect(pingOut.data.method).toBe("GET");
 
       const badOut = JSON.parse(
@@ -1344,7 +1424,7 @@ describe("Integrasi Layanan Apps Script (Fase 1 & Fase 2)", () => {
 
       const pingRes = post({ action: "ping" });
       expect(pingRes.ok).toBe(true);
-      expect(pingRes.data.phase).toBe(3);
+      expect(pingRes.data.phase).toBe(4);
 
       const cfgRes = post({ action: "getPublicConfig" });
       expect(cfgRes.ok).toBe(true);

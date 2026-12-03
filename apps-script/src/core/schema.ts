@@ -149,6 +149,41 @@ export const DEFAULT_SETTINGS_ROWS: readonly (readonly [string, string])[] = [
   ["terms_version", "2026-10-v1"],
 ] as const;
 
+export const DEFAULT_MUSIC_ROWS: readonly (readonly [
+  string,
+  string,
+  string,
+  string,
+  string,
+  string,
+  string,
+  number,
+  boolean,
+])[] = [
+  [
+    "tw-hangat-senja",
+    "Hangat Senja",
+    "Temu Waktu Studio",
+    "CC0 1.0 / Orisinal Temu Waktu Gift",
+    "https://creativecommons.org/publicdomain/zero/1.0/",
+    "/music/hangat-senja.mp3",
+    "Hangat & Tenang",
+    16,
+    true,
+  ],
+  [
+    "tw-langkah-manis",
+    "Langkah Manis",
+    "Temu Waktu Studio",
+    "CC0 1.0 / Orisinal Temu Waktu Gift",
+    "https://creativecommons.org/publicdomain/zero/1.0/",
+    "/music/langkah-manis.mp3",
+    "Ceria & Ringan",
+    14,
+    true,
+  ],
+] as const;
+
 export type HeaderInspectionResult =
   | { status: "empty" }
   | { status: "match" }

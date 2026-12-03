@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600" role="img" aria-label="Ilustrasi dua cangkir kopi hangat di meja kayu kafe sore hari">
+  <defs>
+    <linearGradient id="coffee-wall" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FDF4EB"/>
+      <stop offset="100%" stop-color="#F6DFC9"/>
+    </linearGradient>
+    <linearGradient id="coffee-sun" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFE7BA" stop-opacity="0.75"/>
+      <stop offset="100%" stop-color="#FFE7BA" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="coffee-table" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#C88D63"/>
+      <stop offset="100%" stop-color="#9E6642"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="600" fill="url(#coffee-wall)"/>
+  <polygon points="80,0 380,0 640,390 220,390" fill="url(#coffee-sun)"/>
+  <rect x="0" y="385" width="800" height="215" fill="url(#coffee-table)"/>
+  <line x1="0" y1="385" x2="800" y2="385" stroke="#8A5536" stroke-width="4" opacity="0.45"/>
+  <ellipse cx="290" cy="442" rx="108" ry="26" fill="#7D4E31" opacity="0.28"/>
+  <ellipse cx="515" cy="452" rx="108" ry="26" fill="#7D4E31" opacity="0.28"/>
+  <ellipse cx="288" cy="426" rx="95" ry="22" fill="#FFFDF9"/>
+  <ellipse cx="288" cy="424" rx="72" ry="15" fill="#F0E3D7"/>
+  <path d="M232 342 L344 342 L334 405 C331 421 245 421 242 405 Z" fill="#FFFDF9"/>
+  <path d="M342 356 C366 356 366 392 338 394" fill="none" stroke="#FFFDF9" stroke-width="10" stroke-linecap="round"/>
+  <ellipse cx="288" cy="342" rx="56" ry="13" fill="#B5754A"/>
+  <ellipse cx="288" cy="342" rx="46" ry="9" fill="#8C5332"/>
+  <path d="M276 341 C276 336 286 336 288 340 C290 336 300 336 300 341 C300 346 288 349 288 349 C288 349 276 346 276 341 Z" fill="#F6E5D4"/>
+  <ellipse cx="512" cy="436" rx="95" ry="22" fill="#FFFDF9"/>
+  <ellipse cx="512" cy="434" rx="72" ry="15" fill="#F0E3D7"/>
+  <path d="M456 352 L568 352 L558 415 C555 431 469 431 466 415 Z" fill="#F7D9C4"/>
+  <path d="M458 366 C434 366 434 402 462 404" fill="none" stroke="#F7D9C4" stroke-width="10" stroke-linecap="round"/>
+  <ellipse cx="512" cy="352" rx="56" ry="13" fill="#A96B42"/>
+  <ellipse cx="512" cy="352" rx="46" ry="9" fill="#7D4728"/>
+  <circle cx="512" cy="352" r="10" fill="#F5E4D3" opacity="0.85"/>
+  <path d="M272 315 C262 292 282 278 272 252" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" opacity="0.72"/>
+  <path d="M302 318 C294 295 312 282 302 258" fill="none" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round" opacity="0.6"/>
+  <path d="M498 325 C488 302 508 288 498 264" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" opacity="0.72"/>
+  <path d="M526 328 C518 306 536 292 526 270" fill="none" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round" opacity="0.6"/>
+  <ellipse cx="400" cy="492" rx="64" ry="16" fill="#FFF8F0"/>
+  <path d="M372 486 C378 468 422 468 428 486 Z" fill="#E3A869"/>
+  <path d="M385 486 C390 473 410 473 415 486 Z" fill="#C9884B"/>
+</svg>

@@ -12,6 +12,7 @@ import type {
   TemplateRecord,
 } from "./core/handlers";
 import {
+  DEFAULT_MUSIC_ROWS,
   DEFAULT_SETTINGS_ROWS,
   DEFAULT_TEMPLATES_ROWS,
   SHEET_SCHEMAS,
@@ -44,6 +45,13 @@ export interface SeedDemoGiftsReport {
   ok: true;
   ordersAdded: number;
   giftsAdded: number;
+  skipped: string[];
+  timestamp: string;
+}
+
+export interface SeedMusicReport {
+  ok: true;
+  added: number;
   skipped: string[];
   timestamp: string;
 }
@@ -1750,6 +1758,72 @@ export function cleanupLiveTestOrders(
         orders: deletedOrders,
       },
       timestamp: nowIso,
+    };
+    Logger.log(JSON.stringify(report, null, 2));
+    return report;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * Menambahkan 2 baris musik default (`DEFAULT_MUSIC_ROWS`) ke tab `Music` secara idempoten
+ * tanpa menimpa baris musik yang sudah ada.
+ */
+export function seedDefaultMusicTracks(): SeedMusicReport {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(15_000)) {
+    throw new Error(
+      "SERVER_BUSY: Gagal memperoleh LockService saat menjalankan seedDefaultMusicTracks().",
+    );
+  }
+
+  try {
+    const ss = getSpreadsheet();
+    const musicSheet = ss.getSheetByName("Music");
+    if (!musicSheet) {
+      throw new Error(
+        "Tab Music belum tersedia. Jalankan setupDatabase() terlebih dahulu.",
+      );
+    }
+
+    const existingRows = readTabDataRows(ss, "Music", MUSIC_COL_COUNT);
+    const existingTrackIds = new Set<string>();
+    for (const row of existingRows) {
+      const trackId = cellToString(row[0]);
+      if (trackId.length > 0) {
+        existingTrackIds.add(trackId);
+      }
+    }
+
+    const rowsToAppend: (string | number | boolean)[][] = [];
+    const skipped: string[] = [];
+
+    for (const row of DEFAULT_MUSIC_ROWS) {
+      const trackId = row[0];
+      if (existingTrackIds.has(trackId)) {
+        skipped.push(trackId);
+      } else {
+        rowsToAppend.push([...row]);
+      }
+    }
+
+    if (rowsToAppend.length > 0) {
+      musicSheet
+        .getRange(
+          Math.max(1, musicSheet.getLastRow()) + 1,
+          1,
+          rowsToAppend.length,
+          MUSIC_COL_COUNT,
+        )
+        .setValues(rowsToAppend);
+    }
+
+    const report: SeedMusicReport = {
+      ok: true,
+      added: rowsToAppend.length,
+      skipped,
+      timestamp: new Date().toISOString(),
     };
     Logger.log(JSON.stringify(report, null, 2));
     return report;
