@@ -1,8 +1,11 @@
 import Link from "next/link";
 import { ArrowRight, Gift, Lock, MailOpen, Palette, Search } from "lucide-react";
 import { ThemeProvider } from "@/components/gift/ThemeProvider";
+import { getAvailableTemplates } from "@/templates";
 
 export default function HomePage() {
+  const templates = getAvailableTemplates();
+
   return (
     <ThemeProvider theme={{ presetId: "rose", motion: "calm" }}>
       <main className="mx-auto flex min-h-[100dvh] w-full max-w-2xl flex-col justify-center px-5 py-12 sm:px-8">
@@ -17,28 +20,52 @@ export default function HomePage() {
               Hadiah digital personal dalam satu tautan
             </h1>
             <p className="max-w-xl text-base leading-relaxed text-[var(--muted)]">
-              Rangkaian sapaan pembuka, kuis kenangan, surat pribadi, dan
-              bingkai polaroid penutup yang dirancang hangat serta nyaman
-              dibuka langsung dari layar ponsel.
+              Pilih template pengalaman gift yang paling pas—mulai dari cerita
+              ulang tahun berkuis, linimasa anniversary bergulir, hingga ucapan
+              ringkas yang hangat di layar ponsel.
             </p>
           </div>
 
-          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-            <Link
-              href="/demo/birthday-story"
-              className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-6 py-3 text-base font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
-            >
-              <span>Lihat Demo Birthday Story</span>
-              <ArrowRight className="h-4 w-4" aria-hidden="true" />
-            </Link>
+          <section aria-label="Pilihan template gift" className="space-y-3">
+            <h2 className="text-sm font-semibold uppercase tracking-wide text-[var(--muted)]">
+              Pilihan Template ({templates.length})
+            </h2>
 
-            <Link
-              href="/pesan/birthday-story"
-              className="inline-flex min-h-[48px] items-center justify-center rounded-xl border border-[var(--muted)]/70 bg-[var(--surface)] px-6 py-3 text-base font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
-            >
-              Pesan Birthday Story
-            </Link>
-          </div>
+            <ul className="space-y-3">
+              {templates.map((template) => (
+                <li
+                  key={template.id}
+                  className="flex flex-col gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5"
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <h3 className="font-serif text-lg font-semibold text-[var(--text)]">
+                      {template.name}
+                    </h3>
+                    <p className="text-sm leading-relaxed text-[var(--muted)]">
+                      {template.description}
+                    </p>
+                  </div>
+
+                  <div className="flex shrink-0 flex-col gap-2 sm:flex-row sm:items-center">
+                    <Link
+                      href={`/demo/${template.id}`}
+                      className="inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-xl bg-[var(--primary)] px-4 py-2.5 text-sm font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                    >
+                      <span>Lihat Demo</span>
+                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    </Link>
+
+                    <Link
+                      href={`/pesan/${template.id}`}
+                      className="inline-flex min-h-[48px] items-center justify-center rounded-xl border border-[var(--muted)]/70 bg-[var(--bg)] px-4 py-2.5 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                    >
+                      Pesan
+                    </Link>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
 
           <div>
             <Link
@@ -86,8 +113,8 @@ export default function HomePage() {
                   Alur Cerita Satu Momen Sekali Buka
                 </h2>
                 <p className="mt-1 text-sm leading-relaxed text-[var(--muted)]">
-                  Dimulai dari sapaan pembuka, kuis ringan, surat pribadi,
-                  hingga penutup polaroid lengkap dengan pemutar musik latar.
+                  Tersedia mode langkah demi langkah maupun cerita gulir
+                  berurutan, lengkap dengan pemutar musik latar opsional.
                 </p>
               </div>
             </li>

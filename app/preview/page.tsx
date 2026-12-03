@@ -22,6 +22,7 @@ import {
   type GetPreviewResult,
 } from "@/lib/api";
 import { getTemplate } from "@/templates";
+import type { TemplateDefinition } from "@/templates/types";
 
 type PreviewPageState =
   | { status: "loading" }
@@ -447,7 +448,7 @@ export default function PreviewPage() {
         <PreviewStatusScreen
           icon="draft"
           title="Isi gift belum lengkap untuk Preview"
-          description="Draf gift ini masih memiliki bagian wajib yang perlu diisi (seperti nama penerima, nama pengirim, baris pembuka, atau judul penutup). Lengkapi isiannya terlebih dahulu di Tautan Kelola agar Preview penuh dapat ditampilkan."
+          description="Draf gift ini masih memiliki bagian wajib yang belum lengkap (seperti nama penerima, nama pengirim, atau isi utama cerita dan penutup). Lengkapi isiannya terlebih dahulu di Tautan Kelola agar Preview penuh dapat ditampilkan."
           manageHref={manageHref}
           manageLabel={
             effectiveMode === "admin"
@@ -470,8 +471,10 @@ export default function PreviewPage() {
       />
       <SceneRunner
         key={preview.orderCode}
-        template={template}
-        content={parsedContent.data}
+        template={
+          template as unknown as TemplateDefinition<Record<string, unknown>>
+        }
+        content={parsedContent.data as unknown as Record<string, unknown>}
         photoUrls={preview.photoUrls}
       />
       <MusicPlayer

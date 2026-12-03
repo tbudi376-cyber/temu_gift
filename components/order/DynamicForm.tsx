@@ -9,6 +9,7 @@ import {
   useState,
   type FormEvent,
 } from "react";
+import type { z } from "zod";
 import {
   AlertCircle,
   Check,
@@ -32,11 +33,18 @@ import {
   PhotoUploader,
   type OrderPhotoItem,
 } from "@/components/order/PhotoUploader";
+import {
+  GalleryToggleField,
+  InteractiveEditor,
+  LetterTextEditor,
+  OccasionPickerField,
+  PhotosToggleField,
+  TimelineEditor,
+} from "@/components/order/TemplateFieldEditors";
 import { TermsSummaryModal } from "@/components/order/TermsSummaryModal";
 import { ThemePicker } from "@/components/order/ThemePicker";
 import { giftApi } from "@/lib/api";
 import type {
-  GiftMusicConfig,
   OrderStatus,
   PublicMusicTrack,
   SaveOrderInput,
@@ -49,33 +57,45 @@ import {
   buyerContactSchema,
   buyerNameSchema,
   buyerWhatsappSchema,
+  createOrderSubmitSchema,
   customSlugSchema,
   formatRupiah,
   hasFormulaTriggerPrefix,
   normalizeWhatsappNumber,
   orderPasswordSchema,
-  orderSubmitSchema,
   themeConfigSchema,
 } from "@/lib/order-schema";
 import { normalizeSlugInput, validateCustomSlug } from "@/lib/slug";
-import type { GiftThemeConfig } from "@/lib/themes";
 import {
-  birthdayStoryContentSchema,
-  type BirthdayStoryContent,
-} from "@/templates/birthday-story/schema";
+  createEmptyQuizQuestion,
+  getLetterTotalChars,
+  getTemplateTextField,
+  isAnniversaryContent,
+  isBirthdayStoryContent,
+  isGreetingLiteContent,
+  mapTemplateZodPathToStepId,
+  normalizeTemplateInitialContent,
+  prepareTemplateContentForPayload,
+  setTemplateTextField,
+  syncContentAfterPhotoChange,
+  toGiftMusicConfig,
+  toTemplateMusic,
+  validateTemplateContentStep,
+} from "@/lib/template-form-adapter";
+import type { GiftThemeConfig } from "@/lib/themes";
+import type { AnyGiftContent, RegisteredTemplate } from "@/templates";
 import type {
   FormFieldDefinition,
   FormStepDefinition,
-  TemplateDefinition,
 } from "@/templates/types";
 
 export interface DynamicFormProps {
-  template: TemplateDefinition<BirthdayStoryContent>;
+  template: RegisteredTemplate;
   mode?: "buyer" | "admin";
   orderCode: string;
   manageToken?: string;
   adminSig?: string;
-  initialContent: BirthdayStoryContent;
+  initialContent: AnyGiftContent;
   initialTheme: GiftThemeConfig;
   initialBuyerName: string;
   initialBuyerWhatsapp: string;
@@ -116,7 +136,7 @@ interface LocalDraftCache {
   version: 1;
   updatedAt: number;
   syncedToServer: boolean;
-  content: BirthdayStoryContent;
+  content: AnyGiftContent;
   theme: GiftThemeConfig;
   buyerName: string;
   buyerWhatsapp: string;
@@ -141,7 +161,6 @@ const MAX_LETTER_PARAGRAPHS = 8;
 const MAX_LETTER_PARAGRAPH_CHARS = 400;
 const MAX_LETTER_TOTAL_CHARS = 1500;
 const MAX_LETTER_SIGNATURE_CHARS = 60;
-const DEFAULT_FINALE_HEADLINE = "Selamat Ulang Tahun!";
 
 const ADMIN_STRICT_STATUSES = new Set<OrderStatus>([
   "awaiting_payment",
@@ -154,6 +173,12 @@ const STEP_SHORT_LABELS: Record<string, string> = {
   identitas: "Identitas",
   "pembuka-kuis": "Pembuka & Kuis",
   "surat-penutup": "Surat & Penutup",
+  "pembuka-hero": "Pembuka & Hero",
+  linimasa: "Linimasa",
+  "galeri-foto": "Galeri Foto",
+  "surat-interaktif": "Surat & Interaktif",
+  "penutup-gaya": "Penutup & Gaya",
+  ucapan: "Ucapan",
   foto: "Foto",
   "gaya-musik": "Tema & Musik",
   "privasi-kirim": "Privasi & Kirim",
@@ -178,221 +203,10 @@ function formatSavedTime(isoOrDate?: string | Date): string {
   return `${hours}.${minutes}`;
 }
 
-function toBirthdayMusic(config: GiftMusicConfig): BirthdayStoryContent["music"] {
-  if (config.mode === "library") {
-    return {
-      mode: "library",
-      trackId: typeof config.trackId === "string" ? config.trackId : "",
-    };
-  }
-  if (config.mode === "embed") {
-    return {
-      mode: "embed",
-      embedUrl: typeof config.embedUrl === "string" ? config.embedUrl : "",
-    };
-  }
-  return { mode: "none" };
-}
-
-function toGiftMusicConfig(
-  music: BirthdayStoryContent["music"],
-): GiftMusicConfig {
-  if (music.mode === "library") {
-    return { mode: "library", trackId: music.trackId };
-  }
-  if (music.mode === "embed") {
-    return { mode: "embed", embedUrl: music.embedUrl };
-  }
-  return { mode: "none" };
-}
-
-function createEmptyQuizQuestion() {
-  return {
-    q: "",
-    options: ["", ""],
-    correctIndex: 0,
-  };
-}
-
-function normalizeInitialContent(
-  raw: BirthdayStoryContent | null | undefined,
-  initialPhotos: OrderPhotoItem[],
-  orderStatus: OrderStatus,
-): BirthdayStoryContent {
-  const sourcePhotos =
-    initialPhotos.length > 0
-      ? initialPhotos
-      : Array.isArray(raw?.photos)
-        ? raw.photos
-        : [];
-  const photos: OrderPhotoItem[] = sourcePhotos
-    .filter(
-      (item): item is OrderPhotoItem =>
-        Boolean(item) &&
-        typeof item.assetId === "string" &&
-        item.assetId.trim().length > 0,
-    )
-    .slice(0, 12)
-    .map((item) => ({
-      assetId: item.assetId,
-      caption: typeof item.caption === "string" ? item.caption : "",
-    }));
-
-  const rawIntroLines = Array.isArray(raw?.scenes?.intro?.lines)
-    ? raw.scenes.intro.lines
-        .filter((line): line is string => typeof line === "string")
-        .slice(0, MAX_INTRO_LINES)
-    : [];
-  const introLines = rawIntroLines.length > 0 ? rawIntroLines : [""];
-
-  const quizEnabled = Boolean(raw?.scenes?.quiz?.enabled);
-  const rawQuestions = Array.isArray(raw?.scenes?.quiz?.questions)
-    ? raw.scenes.quiz.questions.slice(0, MAX_QUIZ_QUESTIONS).map((item) => {
-        const rawOptions = Array.isArray(item?.options)
-          ? item.options
-              .filter((opt): opt is string => typeof opt === "string")
-              .slice(0, MAX_QUIZ_OPTIONS)
-          : [];
-        const options =
-          rawOptions.length >= MIN_QUIZ_OPTIONS
-            ? rawOptions
-            : [...rawOptions, ...Array(MIN_QUIZ_OPTIONS - rawOptions.length).fill("")];
-        const rawCorrect =
-          typeof item?.correctIndex === "number" &&
-          Number.isInteger(item.correctIndex)
-            ? item.correctIndex
-            : 0;
-        const correctIndex = Math.min(
-          Math.max(0, rawCorrect),
-          options.length - 1,
-        );
-        return {
-          q: typeof item?.q === "string" ? item.q : "",
-          options,
-          correctIndex,
-        };
-      })
-    : [];
-  const quizQuestions =
-    quizEnabled && rawQuestions.length === 0
-      ? [createEmptyQuizQuestion()]
-      : rawQuestions;
-
-  const letterEnabled = Boolean(raw?.scenes?.letter?.enabled);
-  const rawParagraphs = Array.isArray(raw?.scenes?.letter?.paragraphs)
-    ? raw.scenes.letter.paragraphs
-        .filter((p): p is string => typeof p === "string")
-        .slice(0, MAX_LETTER_PARAGRAPHS)
-    : [];
-  const letterParagraphs =
-    letterEnabled && rawParagraphs.length === 0 ? [""] : rawParagraphs;
-
-  const rawHeadline =
-    typeof raw?.scenes?.finale?.headline === "string"
-      ? raw.scenes.finale.headline
-      : "";
-  const headline =
-    orderStatus === "draft" && rawHeadline.trim().length === 0
-      ? DEFAULT_FINALE_HEADLINE
-      : rawHeadline;
-
-  const rawPolaroidIndex =
-    typeof raw?.scenes?.finale?.polaroidPhotoIndex === "number" &&
-    Number.isInteger(raw.scenes.finale.polaroidPhotoIndex)
-      ? raw.scenes.finale.polaroidPhotoIndex
-      : 0;
-  const polaroidPhotoIndex =
-    photos.length === 0
-      ? 0
-      : Math.min(Math.max(0, rawPolaroidIndex), photos.length - 1);
-
-  return {
-    meta: {
-      templateId: "birthday-story",
-      schemaVersion: 1,
-      lang: "id",
-    },
-    recipient: {
-      name: typeof raw?.recipient?.name === "string" ? raw.recipient.name : "",
-      nickname:
-        typeof raw?.recipient?.nickname === "string"
-          ? raw.recipient.nickname
-          : "",
-    },
-    sender: {
-      name: typeof raw?.sender?.name === "string" ? raw.sender.name : "",
-    },
-    music: raw?.music ? toBirthdayMusic(raw.music) : { mode: "none" },
-    photos,
-    scenes: {
-      intro: {
-        lines: introLines,
-      },
-      quiz: {
-        enabled: quizEnabled,
-        questions: quizQuestions,
-      },
-      letter: {
-        enabled: letterEnabled,
-        paragraphs: letterParagraphs,
-        signature:
-          typeof raw?.scenes?.letter?.signature === "string"
-            ? raw.scenes.letter.signature
-            : "",
-      },
-      finale: {
-        headline,
-        polaroidPhotoIndex,
-        polaroidCaption:
-          typeof raw?.scenes?.finale?.polaroidCaption === "string"
-            ? raw.scenes.finale.polaroidCaption
-            : "",
-      },
-    },
-  };
-}
-
-function prepareContentForPayload(
-  content: BirthdayStoryContent,
-): BirthdayStoryContent {
-  const safePolaroidIndex =
-    content.photos.length === 0
-      ? 0
-      : Math.min(
-          Math.max(0, content.scenes.finale.polaroidPhotoIndex),
-          content.photos.length - 1,
-        );
-
-  return {
-    ...content,
-    scenes: {
-      intro: {
-        lines: content.scenes.intro.lines,
-      },
-      quiz: {
-        enabled: content.scenes.quiz.enabled,
-        questions: content.scenes.quiz.enabled
-          ? content.scenes.quiz.questions
-          : [],
-      },
-      letter: {
-        enabled: content.scenes.letter.enabled,
-        paragraphs: content.scenes.letter.enabled
-          ? content.scenes.letter.paragraphs
-          : [],
-        signature: content.scenes.letter.enabled
-          ? content.scenes.letter.signature
-          : "",
-      },
-      finale: {
-        ...content.scenes.finale,
-        polaroidPhotoIndex: safePolaroidIndex,
-      },
-    },
-  };
-}
-
-function readLocalDraftCache(orderCode: string): LocalDraftCache | null {
+function readLocalDraftCache(
+  orderCode: string,
+  templateId: RegisteredTemplate["id"],
+): LocalDraftCache | null {
   if (typeof window === "undefined" || !orderCode.trim()) {
     return null;
   }
@@ -403,11 +217,15 @@ function readLocalDraftCache(orderCode: string): LocalDraftCache | null {
     }
     const parsed = JSON.parse(raw) as Partial<LocalDraftCache>;
     const themeCheck = themeConfigSchema.safeParse(parsed?.theme);
+    const cachedTemplateId = (
+      parsed?.content as { meta?: { templateId?: string } } | undefined
+    )?.meta?.templateId;
     if (
       parsed &&
       parsed.version === 1 &&
       typeof parsed.updatedAt === "number" &&
       parsed.content &&
+      (!cachedTemplateId || cachedTemplateId === templateId) &&
       themeCheck.success
     ) {
       return {
@@ -454,105 +272,6 @@ function clearLocalDraftCache(orderCode: string): void {
   }
 }
 
-function getLetterTotalChars(paragraphs: string[]): number {
-  return paragraphs.reduce((sum, p) => sum + p.trim().length, 0);
-}
-
-function mapZodPathToStepId(path: PropertyKey[]): string {
-  const first = String(path[0] ?? "");
-  const second = String(path[1] ?? "");
-  if (first === "recipient" || first === "sender") {
-    return "identitas";
-  }
-  if (first === "scenes") {
-    if (second === "intro" || second === "quiz") {
-      return "pembuka-kuis";
-    }
-    if (second === "letter" || second === "finale") {
-      return "surat-penutup";
-    }
-  }
-  if (first === "photos") {
-    return "foto";
-  }
-  if (first === "theme" || first === "music") {
-    return "gaya-musik";
-  }
-  if (
-    first === "buyerName" ||
-    first === "buyerWhatsapp" ||
-    first === "customSlug" ||
-    first === "password" ||
-    first === "passwordHint" ||
-    first === "acceptedTerms"
-  ) {
-    return "privasi-kirim";
-  }
-  return "identitas";
-}
-
-function getTextFieldValue(
-  content: BirthdayStoryContent,
-  fieldName: string,
-): string {
-  switch (fieldName) {
-    case "recipient.name":
-      return content.recipient.name;
-    case "recipient.nickname":
-      return content.recipient.nickname;
-    case "sender.name":
-      return content.sender.name;
-    case "scenes.finale.headline":
-      return content.scenes.finale.headline;
-    case "scenes.finale.polaroidCaption":
-      return content.scenes.finale.polaroidCaption;
-    default:
-      return "";
-  }
-}
-
-function updateTextFieldValue(
-  content: BirthdayStoryContent,
-  fieldName: string,
-  nextValue: string,
-): BirthdayStoryContent {
-  switch (fieldName) {
-    case "recipient.name":
-      return {
-        ...content,
-        recipient: { ...content.recipient, name: nextValue },
-      };
-    case "recipient.nickname":
-      return {
-        ...content,
-        recipient: { ...content.recipient, nickname: nextValue },
-      };
-    case "sender.name":
-      return {
-        ...content,
-        sender: { ...content.sender, name: nextValue },
-      };
-    case "scenes.finale.headline":
-      return {
-        ...content,
-        scenes: {
-          ...content.scenes,
-          finale: { ...content.scenes.finale, headline: nextValue },
-        },
-      };
-    case "scenes.finale.polaroidCaption":
-      return {
-        ...content,
-        scenes: {
-          ...content.scenes,
-          finale: { ...content.scenes.finale, polaroidCaption: nextValue },
-        },
-      };
-    default:
-      return content;
-  }
-}
-
 /**
  * Formulir pemesanan dan pengeditan dinamis berbasis definisi formSteps template,
  * lengkap dengan validasi bertahap, autosave draf, cadangan localStorage, dan pratinjau cepat.
@@ -592,12 +311,18 @@ export function DynamicForm({
   );
 
   const normalizedInitial = useMemo(
-    () => normalizeInitialContent(initialContent, initialPhotos, orderStatus),
-    [initialContent, initialPhotos, orderStatus],
+    () =>
+      normalizeTemplateInitialContent(
+        template,
+        initialContent,
+        initialPhotos,
+        orderStatus,
+      ),
+    [template, initialContent, initialPhotos, orderStatus],
   );
 
   const [stepIndex, setStepIndex] = useState(0);
-  const [content, setContent] = useState<BirthdayStoryContent>(normalizedInitial);
+  const [content, setContent] = useState<AnyGiftContent>(normalizedInitial);
   const [photoUrls, setPhotoUrls] =
     useState<Record<string, string>>(initialPhotoUrls);
   const [theme, setTheme] = useState<GiftThemeConfig>(initialTheme);
@@ -633,7 +358,7 @@ export function DynamicForm({
 
   const buildSnapshotString = useCallback(
     (snap: {
-      content: BirthdayStoryContent;
+      content: AnyGiftContent;
       theme: GiftThemeConfig;
       buyerName: string;
       buyerWhatsapp: string;
@@ -641,7 +366,7 @@ export function DynamicForm({
       passwordHint: string;
     }) =>
       JSON.stringify({
-        content: prepareContentForPayload(snap.content),
+        content: prepareTemplateContentForPayload(snap.content),
         theme: snap.theme,
         buyerName: snap.buyerName,
         buyerWhatsapp: snap.buyerWhatsapp,
@@ -691,7 +416,7 @@ export function DynamicForm({
       return;
     }
 
-    const cached = readLocalDraftCache(orderCode);
+    const cached = readLocalDraftCache(orderCode, template.id);
     if (!cached || cached.syncedToServer) {
       hasCheckedLocalCacheRef.current = true;
       return;
@@ -707,7 +432,8 @@ export function DynamicForm({
       }),
     );
 
-    const restoredContent = normalizeInitialContent(
+    const restoredContent = normalizeTemplateInitialContent(
+      template,
       {
         ...cached.content,
         photos: mergedPhotos,
@@ -733,7 +459,7 @@ export function DynamicForm({
     return () => {
       window.clearTimeout(timerId);
     };
-  }, [mode, orderCode, normalizedInitial.photos, orderStatus]);
+  }, [mode, orderCode, normalizedInitial.photos, orderStatus, template]);
 
   const currentSnapshotString = useMemo(
     () =>
@@ -821,7 +547,7 @@ export function DynamicForm({
       requireBuyerContact?: boolean;
     }): {
       ok: true;
-      parsedContent: BirthdayStoryContent;
+      parsedContent: AnyGiftContent;
       parsedTheme: GiftThemeConfig;
       parsedBuyerName: string;
       parsedBuyerWhatsapp: string;
@@ -832,7 +558,7 @@ export function DynamicForm({
       ok: false;
       issues: ValidationIssue[];
     } => {
-      const preparedContent = prepareContentForPayload(content);
+      const preparedContent = prepareTemplateContentForPayload(content);
       const normalizedSlugInput = customSlug.trim()
         ? normalizeSlugInput(customSlug)
         : "";
@@ -840,9 +566,13 @@ export function DynamicForm({
       const effectiveHint = clearPassword ? "" : passwordHint;
       const requireBuyerContact =
         opts.requireBuyerContact ?? mode !== "admin";
+      const themeStepId = mapTemplateZodPathToStepId(template.id, ["theme"]);
 
       if (opts.requireAcceptedTerms) {
-        const submitRes = orderSubmitSchema.safeParse({
+        const submitSchema = createOrderSubmitSchema(
+          template.contentSchema as unknown as z.ZodType<AnyGiftContent, unknown>,
+        );
+        const submitRes = submitSchema.safeParse({
           buyerName,
           buyerWhatsapp,
           content: preparedContent,
@@ -859,7 +589,7 @@ export function DynamicForm({
               const path =
                 issue.path[0] === "content" ? issue.path.slice(1) : issue.path;
               return {
-                stepId: mapZodPathToStepId(path),
+                stepId: mapTemplateZodPathToStepId(template.id, path),
                 message: issue.message,
               };
             },
@@ -869,7 +599,7 @@ export function DynamicForm({
 
         return {
           ok: true,
-          parsedContent: submitRes.data.content,
+          parsedContent: submitRes.data.content as AnyGiftContent,
           parsedTheme: submitRes.data.theme,
           parsedBuyerName: submitRes.data.buyerName,
           parsedBuyerWhatsapp: submitRes.data.buyerWhatsapp,
@@ -880,11 +610,11 @@ export function DynamicForm({
       }
 
       const issues: ValidationIssue[] = [];
-      const contentRes = birthdayStoryContentSchema.safeParse(preparedContent);
+      const contentRes = template.contentSchema.safeParse(preparedContent);
       if (!contentRes.success) {
         for (const issue of contentRes.error.issues) {
           issues.push({
-            stepId: mapZodPathToStepId(issue.path),
+            stepId: mapTemplateZodPathToStepId(template.id, issue.path),
             message: issue.message,
           });
         }
@@ -894,7 +624,7 @@ export function DynamicForm({
       if (!themeRes.success) {
         for (const issue of themeRes.error.issues) {
           issues.push({
-            stepId: "gaya-musik",
+            stepId: themeStepId,
             message: issue.message,
           });
         }
@@ -907,7 +637,7 @@ export function DynamicForm({
 
         return {
           ok: true,
-          parsedContent: contentRes.data,
+          parsedContent: contentRes.data as AnyGiftContent,
           parsedTheme: themeRes.data,
           parsedBuyerName: "",
           parsedBuyerWhatsapp: "",
@@ -1003,7 +733,7 @@ export function DynamicForm({
 
       return {
         ok: true,
-        parsedContent: contentRes.data,
+        parsedContent: contentRes.data as AnyGiftContent,
         parsedTheme: themeRes.data,
         parsedBuyerName,
         parsedBuyerWhatsapp,
@@ -1022,180 +752,20 @@ export function DynamicForm({
       mode,
       password,
       passwordHint,
+      template.contentSchema,
+      template.id,
       theme,
     ],
   );
 
   const validateStep = useCallback(
     (stepId: string): ValidationIssue[] => {
-      const issues: ValidationIssue[] = [];
+      const issues: ValidationIssue[] = validateTemplateContentStep(
+        content,
+        stepId,
+      );
 
-      if (stepId === "identitas") {
-        if (content.recipient.name.trim().length === 0) {
-          issues.push({
-            stepId,
-            message: "Nama penerima tidak boleh kosong.",
-          });
-        } else if (content.recipient.name.trim().length > 40) {
-          issues.push({
-            stepId,
-            message: "Nama penerima maksimal 40 karakter.",
-          });
-        }
-        if (content.recipient.nickname.trim().length > 30) {
-          issues.push({
-            stepId,
-            message: "Nama panggilan penerima maksimal 30 karakter.",
-          });
-        }
-        if (content.sender.name.trim().length === 0) {
-          issues.push({
-            stepId,
-            message: "Nama pengirim tidak boleh kosong.",
-          });
-        } else if (content.sender.name.trim().length > 40) {
-          issues.push({
-            stepId,
-            message: "Nama pengirim maksimal 40 karakter.",
-          });
-        }
-      }
-
-      if (stepId === "pembuka-kuis") {
-        const trimmedLines = content.scenes.intro.lines.map((line) =>
-          line.trim(),
-        );
-        if (trimmedLines.length === 0 || !trimmedLines.some((l) => l.length > 0)) {
-          issues.push({
-            stepId,
-            message:
-              "Isi minimal satu baris teks pembuka yang tidak kosong.",
-          });
-        }
-        trimmedLines.forEach((line, idx) => {
-          if (line.length > MAX_INTRO_LINE_CHARS) {
-            issues.push({
-              stepId,
-              message: `Baris pembuka ke-${idx + 1} maksimal ${MAX_INTRO_LINE_CHARS} karakter.`,
-            });
-          }
-        });
-
-        if (content.scenes.quiz.enabled) {
-          if (content.scenes.quiz.questions.length === 0) {
-            issues.push({
-              stepId,
-              message: "Kuis yang aktif harus memiliki minimal 1 pertanyaan.",
-            });
-          }
-          content.scenes.quiz.questions.forEach((question, qIdx) => {
-            if (question.q.trim().length === 0) {
-              issues.push({
-                stepId,
-                message: `Pertanyaan kuis ke-${qIdx + 1} tidak boleh kosong.`,
-              });
-            } else if (question.q.trim().length > MAX_QUIZ_QUESTION_CHARS) {
-              issues.push({
-                stepId,
-                message: `Pertanyaan kuis ke-${qIdx + 1} maksimal ${MAX_QUIZ_QUESTION_CHARS} karakter.`,
-              });
-            }
-            if (
-              question.options.length < MIN_QUIZ_OPTIONS ||
-              question.options.length > MAX_QUIZ_OPTIONS
-            ) {
-              issues.push({
-                stepId,
-                message: `Pertanyaan kuis ke-${qIdx + 1} harus memiliki 2 sampai 4 opsi jawaban.`,
-              });
-            }
-            question.options.forEach((opt, optIdx) => {
-              if (opt.trim().length === 0) {
-                issues.push({
-                  stepId,
-                  message: `Opsi ${optIdx + 1} pada pertanyaan ke-${qIdx + 1} tidak boleh kosong.`,
-                });
-              } else if (opt.trim().length > MAX_QUIZ_OPTION_CHARS) {
-                issues.push({
-                  stepId,
-                  message: `Opsi ${optIdx + 1} pada pertanyaan ke-${qIdx + 1} maksimal ${MAX_QUIZ_OPTION_CHARS} karakter.`,
-                });
-              }
-            });
-            if (
-              question.correctIndex < 0 ||
-              question.correctIndex >= question.options.length
-            ) {
-              issues.push({
-                stepId,
-                message: `Pilih jawaban benar untuk pertanyaan ke-${qIdx + 1}.`,
-              });
-            }
-          });
-        }
-      }
-
-      if (stepId === "surat-penutup") {
-        if (content.scenes.letter.enabled) {
-          if (content.scenes.letter.paragraphs.length === 0) {
-            issues.push({
-              stepId,
-              message: "Surat yang aktif harus memiliki minimal 1 paragraf.",
-            });
-          }
-          content.scenes.letter.paragraphs.forEach((paragraph, pIdx) => {
-            if (paragraph.trim().length === 0) {
-              issues.push({
-                stepId,
-                message: `Paragraf surat ke-${pIdx + 1} tidak boleh kosong.`,
-              });
-            } else if (paragraph.trim().length > MAX_LETTER_PARAGRAPH_CHARS) {
-              issues.push({
-                stepId,
-                message: `Paragraf surat ke-${pIdx + 1} maksimal ${MAX_LETTER_PARAGRAPH_CHARS} karakter.`,
-              });
-            }
-          });
-          const totalLetterChars = getLetterTotalChars(
-            content.scenes.letter.paragraphs,
-          );
-          if (totalLetterChars > MAX_LETTER_TOTAL_CHARS) {
-            issues.push({
-              stepId,
-              message: `Total seluruh paragraf surat maksimal ${MAX_LETTER_TOTAL_CHARS} karakter (saat ini ${totalLetterChars}).`,
-            });
-          }
-          if (
-            content.scenes.letter.signature.trim().length >
-            MAX_LETTER_SIGNATURE_CHARS
-          ) {
-            issues.push({
-              stepId,
-              message: `Tanda tangan surat maksimal ${MAX_LETTER_SIGNATURE_CHARS} karakter.`,
-            });
-          }
-        }
-
-        if (content.scenes.finale.headline.trim().length === 0) {
-          issues.push({
-            stepId,
-            message: "Judul ucapan penutup tidak boleh kosong.",
-          });
-        } else if (content.scenes.finale.headline.trim().length > 40) {
-          issues.push({
-            stepId,
-            message: "Judul ucapan penutup maksimal 40 karakter.",
-          });
-        }
-        if (content.scenes.finale.polaroidCaption.trim().length > 80) {
-          issues.push({
-            stepId,
-            message: "Keterangan polaroid penutup maksimal 80 karakter.",
-          });
-        }
-      }
-
-      if (stepId === "gaya-musik") {
+      if (stepId === "gaya-musik" || stepId === "penutup-gaya") {
         const themeRes = themeConfigSchema.safeParse(theme);
         if (!themeRes.success) {
           issues.push({
@@ -1373,7 +943,7 @@ export function DynamicForm({
                       : {}),
               };
       } else {
-        const preparedContent = prepareContentForPayload(content);
+        const preparedContent = prepareTemplateContentForPayload(content);
 
         if (
           preparedContent.music.mode === "embed" &&
@@ -1392,7 +962,10 @@ export function DynamicForm({
               return false;
             }
             setValidationIssues([
-              { stepId: "gaya-musik", message: embedCheck.error },
+              {
+                stepId: mapTemplateZodPathToStepId(template.id, ["music"]),
+                message: embedCheck.error,
+              },
             ]);
             focusErrorBanner();
             return false;
@@ -1610,6 +1183,7 @@ export function DynamicForm({
       orderCode,
       password,
       passwordHint,
+      template.id,
       theme,
       validateFullStrict,
     ],
@@ -1685,7 +1259,7 @@ export function DynamicForm({
     if (isPhotoUploading) {
       setValidationIssues([
         {
-          stepId: "foto",
+          stepId: mapTemplateZodPathToStepId(template.id, ["photos"]),
           message:
             "Tunggu hingga unggahan atau penghapusan foto selesai sebelum menyimpan.",
         },
@@ -1758,7 +1332,7 @@ export function DynamicForm({
     if (isPhotoUploading) {
       setValidationIssues([
         {
-          stepId: "foto",
+          stepId: mapTemplateZodPathToStepId(template.id, ["photos"]),
           message:
             "Masih ada foto yang sedang diunggah atau dihapus. Tunggu hingga selesai sebelum melanjutkan.",
         },
@@ -1875,41 +1449,32 @@ export function DynamicForm({
     (
       nextPhotos: OrderPhotoItem[],
       nextPhotoUrls: Record<string, string>,
+      deletedIndex?: number,
     ) => {
       setPhotoUrls(nextPhotoUrls);
-      setContent((prev) => {
-        const currentPolaroid = prev.scenes.finale.polaroidPhotoIndex;
-        const clampedPolaroid =
-          nextPhotos.length === 0
-            ? 0
-            : Math.min(Math.max(0, currentPolaroid), nextPhotos.length - 1);
-        return {
-          ...prev,
-          photos: nextPhotos,
-          scenes: {
-            ...prev.scenes,
-            finale: {
-              ...prev.scenes.finale,
-              polaroidPhotoIndex: clampedPolaroid,
-            },
-          },
-        };
-      });
+      setContent((prev) =>
+        syncContentAfterPhotoChange(prev, nextPhotos, deletedIndex),
+      );
     },
     [],
   );
 
   const handlePolaroidIndexChange = useCallback((nextIndex: number) => {
-    setContent((prev) => ({
-      ...prev,
-      scenes: {
-        ...prev.scenes,
-        finale: {
-          ...prev.scenes.finale,
-          polaroidPhotoIndex: Math.max(0, nextIndex),
+    setContent((prev) => {
+      if (!isBirthdayStoryContent(prev)) {
+        return prev;
+      }
+      return {
+        ...prev,
+        scenes: {
+          ...prev.scenes,
+          finale: {
+            ...prev.scenes.finale,
+            polaroidPhotoIndex: Math.max(0, nextIndex),
+          },
         },
-      },
-    }));
+      };
+    });
   }, []);
 
   const firstErrorStepTarget = useMemo(() => {
@@ -1941,7 +1506,7 @@ export function DynamicForm({
     switch (field.type) {
       case "text":
       case "textarea": {
-        const value = getTextFieldValue(content, field.name);
+        const value = getTemplateTextField(content, field.name);
         const maxLength = field.maxLength;
         const isTextarea = field.type === "textarea";
 
@@ -1973,7 +1538,7 @@ export function DynamicForm({
                 value={value}
                 onChange={(event) =>
                   setContent((prev) =>
-                    updateTextFieldValue(prev, field.name, event.target.value),
+                    setTemplateTextField(prev, field.name, event.target.value),
                   )
                 }
                 maxLength={maxLength}
@@ -1989,7 +1554,7 @@ export function DynamicForm({
                 value={value}
                 onChange={(event) =>
                   setContent((prev) =>
-                    updateTextFieldValue(prev, field.name, event.target.value),
+                    setTemplateTextField(prev, field.name, event.target.value),
                   )
                 }
                 maxLength={maxLength}
@@ -2013,6 +1578,9 @@ export function DynamicForm({
       }
 
       case "intro_lines": {
+        if (!isBirthdayStoryContent(content)) {
+          return null;
+        }
         const lines = content.scenes.intro.lines;
         const maxItems = field.maxItems ?? MAX_INTRO_LINES;
         const maxLength = field.maxLength ?? MAX_INTRO_LINE_CHARS;
@@ -2062,17 +1630,22 @@ export function DynamicForm({
                         value={line}
                         onChange={(event) => {
                           const nextVal = event.target.value;
-                          setContent((prev) => ({
-                            ...prev,
-                            scenes: {
-                              ...prev.scenes,
-                              intro: {
-                                lines: prev.scenes.intro.lines.map((item, i) =>
-                                  i === idx ? nextVal : item,
-                                ),
-                              },
-                            },
-                          }));
+                          setContent((prev) =>
+                            isBirthdayStoryContent(prev)
+                              ? {
+                                  ...prev,
+                                  scenes: {
+                                    ...prev.scenes,
+                                    intro: {
+                                      lines: prev.scenes.intro.lines.map(
+                                        (item, i) =>
+                                          i === idx ? nextVal : item,
+                                      ),
+                                    },
+                                  },
+                                }
+                              : prev,
+                          );
                         }}
                         maxLength={maxLength}
                         placeholder={
@@ -2086,17 +1659,21 @@ export function DynamicForm({
                         <button
                           type="button"
                           onClick={() => {
-                            setContent((prev) => ({
-                              ...prev,
-                              scenes: {
-                                ...prev.scenes,
-                                intro: {
-                                  lines: prev.scenes.intro.lines.filter(
-                                    (_, i) => i !== idx,
-                                  ),
-                                },
-                              },
-                            }));
+                            setContent((prev) =>
+                              isBirthdayStoryContent(prev)
+                                ? {
+                                    ...prev,
+                                    scenes: {
+                                      ...prev.scenes,
+                                      intro: {
+                                        lines: prev.scenes.intro.lines.filter(
+                                          (_, i) => i !== idx,
+                                        ),
+                                      },
+                                    },
+                                  }
+                                : prev,
+                            );
                           }}
                           aria-label={`Hapus baris pembuka ke-${idx + 1}`}
                           className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border border-[var(--muted)]/70 bg-[var(--surface)] text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
@@ -2114,15 +1691,19 @@ export function DynamicForm({
               <button
                 type="button"
                 onClick={() => {
-                  setContent((prev) => ({
-                    ...prev,
-                    scenes: {
-                      ...prev.scenes,
-                      intro: {
-                        lines: [...prev.scenes.intro.lines, ""],
-                      },
-                    },
-                  }));
+                  setContent((prev) =>
+                    isBirthdayStoryContent(prev)
+                      ? {
+                          ...prev,
+                          scenes: {
+                            ...prev.scenes,
+                            intro: {
+                              lines: [...prev.scenes.intro.lines, ""],
+                            },
+                          },
+                        }
+                      : prev,
+                  );
                 }}
                 className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[var(--muted)]/70 bg-[var(--surface)] px-4 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
               >
@@ -2135,6 +1716,9 @@ export function DynamicForm({
       }
 
       case "quiz_editor": {
+        if (!isBirthdayStoryContent(content)) {
+          return null;
+        }
         const quiz = content.scenes.quiz;
         const maxQuestions = field.maxItems ?? MAX_QUIZ_QUESTIONS;
         const maxQuestionChars = field.maxLength ?? MAX_QUIZ_QUESTION_CHARS;
@@ -2160,6 +1744,9 @@ export function DynamicForm({
                 aria-label="Tampilkan scene kuis"
                 onClick={() => {
                   setContent((prev) => {
+                    if (!isBirthdayStoryContent(prev)) {
+                      return prev;
+                    }
                     const nextEnabled = !prev.scenes.quiz.enabled;
                     const nextQuestions =
                       nextEnabled && prev.scenes.quiz.questions.length === 0
@@ -2227,18 +1814,23 @@ export function DynamicForm({
                           type="button"
                           disabled={quiz.questions.length <= 1}
                           onClick={() => {
-                            setContent((prev) => ({
-                              ...prev,
-                              scenes: {
-                                ...prev.scenes,
-                                quiz: {
-                                  ...prev.scenes.quiz,
-                                  questions: prev.scenes.quiz.questions.filter(
-                                    (_, i) => i !== qIdx,
-                                  ),
-                                },
-                              },
-                            }));
+                            setContent((prev) =>
+                              isBirthdayStoryContent(prev)
+                                ? {
+                                    ...prev,
+                                    scenes: {
+                                      ...prev.scenes,
+                                      quiz: {
+                                        ...prev.scenes.quiz,
+                                        questions:
+                                          prev.scenes.quiz.questions.filter(
+                                            (_, i) => i !== qIdx,
+                                          ),
+                                      },
+                                    },
+                                  }
+                                : prev,
+                            );
                           }}
                           aria-label={`Hapus pertanyaan kuis ke-${qIdx + 1}`}
                           className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[var(--muted)]/70 bg-[var(--surface)] px-3 py-1.5 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-45"
@@ -2266,19 +1858,26 @@ export function DynamicForm({
                           value={question.q}
                           onChange={(event) => {
                             const nextQ = event.target.value;
-                            setContent((prev) => ({
-                              ...prev,
-                              scenes: {
-                                ...prev.scenes,
-                                quiz: {
-                                  ...prev.scenes.quiz,
-                                  questions: prev.scenes.quiz.questions.map(
-                                    (item, i) =>
-                                      i === qIdx ? { ...item, q: nextQ } : item,
-                                  ),
-                                },
-                              },
-                            }));
+                            setContent((prev) =>
+                              isBirthdayStoryContent(prev)
+                                ? {
+                                    ...prev,
+                                    scenes: {
+                                      ...prev.scenes,
+                                      quiz: {
+                                        ...prev.scenes.quiz,
+                                        questions:
+                                          prev.scenes.quiz.questions.map(
+                                            (item, i) =>
+                                              i === qIdx
+                                                ? { ...item, q: nextQ }
+                                                : item,
+                                          ),
+                                      },
+                                    },
+                                  }
+                                : prev,
+                            );
                           }}
                           maxLength={maxQuestionChars}
                           placeholder="Contoh: Di mana pertama kali kita minum kopi bareng?"
@@ -2305,25 +1904,30 @@ export function DynamicForm({
                                   aria-pressed={isCorrect}
                                   aria-label={`Tandai opsi ${optIdx + 1} pada pertanyaan ${qIdx + 1} sebagai jawaban benar`}
                                   onClick={() => {
-                                    setContent((prev) => ({
-                                      ...prev,
-                                      scenes: {
-                                        ...prev.scenes,
-                                        quiz: {
-                                          ...prev.scenes.quiz,
-                                          questions:
-                                            prev.scenes.quiz.questions.map(
-                                              (item, i) =>
-                                                i === qIdx
-                                                  ? {
-                                                      ...item,
-                                                      correctIndex: optIdx,
-                                                    }
-                                                  : item,
-                                            ),
-                                        },
-                                      },
-                                    }));
+                                    setContent((prev) =>
+                                      isBirthdayStoryContent(prev)
+                                        ? {
+                                            ...prev,
+                                            scenes: {
+                                              ...prev.scenes,
+                                              quiz: {
+                                                ...prev.scenes.quiz,
+                                                questions:
+                                                  prev.scenes.quiz.questions.map(
+                                                    (item, i) =>
+                                                      i === qIdx
+                                                        ? {
+                                                            ...item,
+                                                            correctIndex:
+                                                              optIdx,
+                                                          }
+                                                        : item,
+                                                  ),
+                                              },
+                                            },
+                                          }
+                                        : prev,
+                                    );
                                   }}
                                   className={[
                                     "inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]",
@@ -2352,31 +1956,35 @@ export function DynamicForm({
                                     value={option}
                                     onChange={(event) => {
                                       const nextOpt = event.target.value;
-                                      setContent((prev) => ({
-                                        ...prev,
-                                        scenes: {
-                                          ...prev.scenes,
-                                          quiz: {
-                                            ...prev.scenes.quiz,
-                                            questions:
-                                              prev.scenes.quiz.questions.map(
-                                                (item, i) =>
-                                                  i === qIdx
-                                                    ? {
-                                                        ...item,
-                                                        options:
-                                                          item.options.map(
-                                                            (o, oi) =>
-                                                              oi === optIdx
-                                                                ? nextOpt
-                                                                : o,
-                                                          ),
-                                                      }
-                                                    : item,
-                                              ),
-                                          },
-                                        },
-                                      }));
+                                      setContent((prev) =>
+                                        isBirthdayStoryContent(prev)
+                                          ? {
+                                              ...prev,
+                                              scenes: {
+                                                ...prev.scenes,
+                                                quiz: {
+                                                  ...prev.scenes.quiz,
+                                                  questions:
+                                                    prev.scenes.quiz.questions.map(
+                                                      (item, i) =>
+                                                        i === qIdx
+                                                          ? {
+                                                              ...item,
+                                                              options:
+                                                                item.options.map(
+                                                                  (o, oi) =>
+                                                                    oi === optIdx
+                                                                      ? nextOpt
+                                                                      : o,
+                                                                ),
+                                                            }
+                                                          : item,
+                                                    ),
+                                                },
+                                              },
+                                            }
+                                          : prev,
+                                      );
                                     }}
                                     maxLength={MAX_QUIZ_OPTION_CHARS}
                                     placeholder={`Opsi ${optIdx + 1}${isCorrect ? " (jawaban benar)" : ""}`}
@@ -2388,45 +1996,54 @@ export function DynamicForm({
                                   <button
                                     type="button"
                                     onClick={() => {
-                                      setContent((prev) => ({
-                                        ...prev,
-                                        scenes: {
-                                          ...prev.scenes,
-                                          quiz: {
-                                            ...prev.scenes.quiz,
-                                            questions:
-                                              prev.scenes.quiz.questions.map(
-                                                (item, i) => {
-                                                  if (i !== qIdx) {
-                                                    return item;
-                                                  }
-                                                  const nextOptions =
-                                                    item.options.filter(
-                                                      (_, oi) => oi !== optIdx,
-                                                    );
-                                                  let nextCorrect =
-                                                    item.correctIndex;
-                                                  if (optIdx === nextCorrect) {
-                                                    nextCorrect = 0;
-                                                  } else if (
-                                                    optIdx < nextCorrect
-                                                  ) {
-                                                    nextCorrect -= 1;
-                                                  }
-                                                  nextCorrect = Math.min(
-                                                    nextCorrect,
-                                                    nextOptions.length - 1,
-                                                  );
-                                                  return {
-                                                    ...item,
-                                                    options: nextOptions,
-                                                    correctIndex: nextCorrect,
-                                                  };
+                                      setContent((prev) =>
+                                        isBirthdayStoryContent(prev)
+                                          ? {
+                                              ...prev,
+                                              scenes: {
+                                                ...prev.scenes,
+                                                quiz: {
+                                                  ...prev.scenes.quiz,
+                                                  questions:
+                                                    prev.scenes.quiz.questions.map(
+                                                      (item, i) => {
+                                                        if (i !== qIdx) {
+                                                          return item;
+                                                        }
+                                                        const nextOptions =
+                                                          item.options.filter(
+                                                            (_, oi) =>
+                                                              oi !== optIdx,
+                                                          );
+                                                        let nextCorrect =
+                                                          item.correctIndex;
+                                                        if (
+                                                          optIdx === nextCorrect
+                                                        ) {
+                                                          nextCorrect = 0;
+                                                        } else if (
+                                                          optIdx < nextCorrect
+                                                        ) {
+                                                          nextCorrect -= 1;
+                                                        }
+                                                        nextCorrect = Math.min(
+                                                          nextCorrect,
+                                                          nextOptions.length -
+                                                            1,
+                                                        );
+                                                        return {
+                                                          ...item,
+                                                          options: nextOptions,
+                                                          correctIndex:
+                                                            nextCorrect,
+                                                        };
+                                                      },
+                                                    ),
                                                 },
-                                              ),
-                                          },
-                                        },
-                                      }));
+                                              },
+                                            }
+                                          : prev,
+                                      );
                                     }}
                                     aria-label={`Hapus opsi ${optIdx + 1} pada pertanyaan ${qIdx + 1}`}
                                     className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border border-[var(--muted)]/70 bg-[var(--surface)] text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
@@ -2446,24 +2063,32 @@ export function DynamicForm({
                           <button
                             type="button"
                             onClick={() => {
-                              setContent((prev) => ({
-                                ...prev,
-                                scenes: {
-                                  ...prev.scenes,
-                                  quiz: {
-                                    ...prev.scenes.quiz,
-                                    questions: prev.scenes.quiz.questions.map(
-                                      (item, i) =>
-                                        i === qIdx
-                                          ? {
-                                              ...item,
-                                              options: [...item.options, ""],
-                                            }
-                                          : item,
-                                    ),
-                                  },
-                                },
-                              }));
+                              setContent((prev) =>
+                                isBirthdayStoryContent(prev)
+                                  ? {
+                                      ...prev,
+                                      scenes: {
+                                        ...prev.scenes,
+                                        quiz: {
+                                          ...prev.scenes.quiz,
+                                          questions:
+                                            prev.scenes.quiz.questions.map(
+                                              (item, i) =>
+                                                i === qIdx
+                                                  ? {
+                                                      ...item,
+                                                      options: [
+                                                        ...item.options,
+                                                        "",
+                                                      ],
+                                                    }
+                                                  : item,
+                                            ),
+                                        },
+                                      },
+                                    }
+                                  : prev,
+                              );
                             }}
                             className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[var(--muted)]/70 bg-[var(--surface)] px-3.5 py-2 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
                           >
@@ -2480,19 +2105,23 @@ export function DynamicForm({
                   <button
                     type="button"
                     onClick={() => {
-                      setContent((prev) => ({
-                        ...prev,
-                        scenes: {
-                          ...prev.scenes,
-                          quiz: {
-                            ...prev.scenes.quiz,
-                            questions: [
-                              ...prev.scenes.quiz.questions,
-                              createEmptyQuizQuestion(),
-                            ],
-                          },
-                        },
-                      }));
+                      setContent((prev) =>
+                        isBirthdayStoryContent(prev)
+                          ? {
+                              ...prev,
+                              scenes: {
+                                ...prev.scenes,
+                                quiz: {
+                                  ...prev.scenes.quiz,
+                                  questions: [
+                                    ...prev.scenes.quiz.questions,
+                                    createEmptyQuizQuestion(),
+                                  ],
+                                },
+                              },
+                            }
+                          : prev,
+                      );
                     }}
                     className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[var(--muted)]/70 bg-[var(--surface)] px-4 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
                   >
@@ -2509,6 +2138,9 @@ export function DynamicForm({
       }
 
       case "letter_editor": {
+        if (!isBirthdayStoryContent(content)) {
+          return null;
+        }
         const letter = content.scenes.letter;
         const maxParagraphs = field.maxItems ?? MAX_LETTER_PARAGRAPHS;
         const maxParagraphChars =
@@ -2538,6 +2170,9 @@ export function DynamicForm({
                 aria-label="Tampilkan scene surat"
                 onClick={() => {
                   setContent((prev) => {
+                    if (!isBirthdayStoryContent(prev)) {
+                      return prev;
+                    }
                     const nextEnabled = !prev.scenes.letter.enabled;
                     const nextParagraphs =
                       nextEnabled && prev.scenes.letter.paragraphs.length === 0
@@ -2628,19 +2263,23 @@ export function DynamicForm({
                               <button
                                 type="button"
                                 onClick={() => {
-                                  setContent((prev) => ({
-                                    ...prev,
-                                    scenes: {
-                                      ...prev.scenes,
-                                      letter: {
-                                        ...prev.scenes.letter,
-                                        paragraphs:
-                                          prev.scenes.letter.paragraphs.filter(
-                                            (_, i) => i !== pIdx,
-                                          ),
-                                      },
-                                    },
-                                  }));
+                                  setContent((prev) =>
+                                    isBirthdayStoryContent(prev)
+                                      ? {
+                                          ...prev,
+                                          scenes: {
+                                            ...prev.scenes,
+                                            letter: {
+                                              ...prev.scenes.letter,
+                                              paragraphs:
+                                                prev.scenes.letter.paragraphs.filter(
+                                                  (_, i) => i !== pIdx,
+                                                ),
+                                            },
+                                          },
+                                        }
+                                      : prev,
+                                  );
                                 }}
                                 aria-label={`Hapus paragraf surat ke-${pIdx + 1}`}
                                 className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-[var(--muted)]/70 bg-[var(--surface)] text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
@@ -2660,18 +2299,24 @@ export function DynamicForm({
                           value={paragraph}
                           onChange={(event) => {
                             const nextVal = event.target.value;
-                            setContent((prev) => ({
-                              ...prev,
-                              scenes: {
-                                ...prev.scenes,
-                                letter: {
-                                  ...prev.scenes.letter,
-                                  paragraphs: prev.scenes.letter.paragraphs.map(
-                                    (item, i) => (i === pIdx ? nextVal : item),
-                                  ),
-                                },
-                              },
-                            }));
+                            setContent((prev) =>
+                              isBirthdayStoryContent(prev)
+                                ? {
+                                    ...prev,
+                                    scenes: {
+                                      ...prev.scenes,
+                                      letter: {
+                                        ...prev.scenes.letter,
+                                        paragraphs:
+                                          prev.scenes.letter.paragraphs.map(
+                                            (item, i) =>
+                                              i === pIdx ? nextVal : item,
+                                          ),
+                                      },
+                                    },
+                                  }
+                                : prev,
+                            );
                           }}
                           maxLength={maxParagraphChars}
                           placeholder={`Tulis isi paragraf ${pIdx + 1}...`}
@@ -2686,16 +2331,23 @@ export function DynamicForm({
                   <button
                     type="button"
                     onClick={() => {
-                      setContent((prev) => ({
-                        ...prev,
-                        scenes: {
-                          ...prev.scenes,
-                          letter: {
-                            ...prev.scenes.letter,
-                            paragraphs: [...prev.scenes.letter.paragraphs, ""],
-                          },
-                        },
-                      }));
+                      setContent((prev) =>
+                        isBirthdayStoryContent(prev)
+                          ? {
+                              ...prev,
+                              scenes: {
+                                ...prev.scenes,
+                                letter: {
+                                  ...prev.scenes.letter,
+                                  paragraphs: [
+                                    ...prev.scenes.letter.paragraphs,
+                                    "",
+                                  ],
+                                },
+                              },
+                            }
+                          : prev,
+                      );
                     }}
                     className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[var(--muted)]/70 bg-[var(--surface)] px-4 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
                   >
@@ -2725,16 +2377,20 @@ export function DynamicForm({
                     value={letter.signature}
                     onChange={(event) => {
                       const nextSig = event.target.value;
-                      setContent((prev) => ({
-                        ...prev,
-                        scenes: {
-                          ...prev.scenes,
-                          letter: {
-                            ...prev.scenes.letter,
-                            signature: nextSig,
-                          },
-                        },
-                      }));
+                      setContent((prev) =>
+                        isBirthdayStoryContent(prev)
+                          ? {
+                              ...prev,
+                              scenes: {
+                                ...prev.scenes,
+                                letter: {
+                                  ...prev.scenes.letter,
+                                  signature: nextSig,
+                                },
+                              },
+                            }
+                          : prev,
+                      );
                     }}
                     maxLength={MAX_LETTER_SIGNATURE_CHARS}
                     placeholder="Contoh: Sahabatmu, Bimo"
@@ -2787,7 +2443,7 @@ export function DynamicForm({
               onChange={(nextMusic) => {
                 setContent((prev) => ({
                   ...prev,
-                  music: toBirthdayMusic(nextMusic),
+                  music: toTemplateMusic(nextMusic),
                 }));
               }}
               tracks={activeLibraryTracks}
@@ -3106,14 +2762,174 @@ export function DynamicForm({
         );
       }
 
-      // Field khusus template baru (diimplementasikan penuh di Task 7)
-      case "timeline_editor":
-      case "gallery_toggle":
-      case "letter_text_editor":
-      case "interactive_editor":
-      case "occasion_picker":
-      case "photos_toggle":
-        return null;
+      case "timeline_editor": {
+        if (!isAnniversaryContent(content)) {
+          return null;
+        }
+        return (
+          <TimelineEditor
+            key={field.id}
+            fieldId={fieldId}
+            label={field.label}
+            helperText={field.helperText}
+            items={content.scenes.timeline.items}
+            photos={content.photos}
+            photoUrls={photoUrls}
+            onChange={(nextItems) => {
+              setContent((prev) =>
+                isAnniversaryContent(prev)
+                  ? {
+                      ...prev,
+                      scenes: {
+                        ...prev.scenes,
+                        timeline: { items: nextItems },
+                      },
+                    }
+                  : prev,
+              );
+            }}
+          />
+        );
+      }
+
+      case "gallery_toggle": {
+        if (!isAnniversaryContent(content)) {
+          return null;
+        }
+        return (
+          <GalleryToggleField
+            key={field.id}
+            label={field.label}
+            helperText={field.helperText}
+            gallery={content.scenes.gallery}
+            photoCount={content.photos.length}
+            onChange={(nextGallery) => {
+              setContent((prev) =>
+                isAnniversaryContent(prev)
+                  ? {
+                      ...prev,
+                      scenes: {
+                        ...prev.scenes,
+                        gallery: nextGallery,
+                      },
+                    }
+                  : prev,
+              );
+            }}
+          />
+        );
+      }
+
+      case "letter_text_editor": {
+        if (!isAnniversaryContent(content)) {
+          return null;
+        }
+        return (
+          <LetterTextEditor
+            key={field.id}
+            fieldId={fieldId}
+            label={field.label}
+            helperText={field.helperText}
+            letter={content.scenes.letter}
+            onChange={(nextLetter) => {
+              setContent((prev) =>
+                isAnniversaryContent(prev)
+                  ? {
+                      ...prev,
+                      scenes: {
+                        ...prev.scenes,
+                        letter: nextLetter,
+                      },
+                    }
+                  : prev,
+              );
+            }}
+          />
+        );
+      }
+
+      case "interactive_editor": {
+        if (!isAnniversaryContent(content)) {
+          return null;
+        }
+        return (
+          <InteractiveEditor
+            key={field.id}
+            fieldId={fieldId}
+            label={field.label}
+            helperText={field.helperText}
+            interactive={content.scenes.interactive}
+            onChange={(nextInteractive) => {
+              setContent((prev) =>
+                isAnniversaryContent(prev)
+                  ? {
+                      ...prev,
+                      scenes: {
+                        ...prev.scenes,
+                        interactive: nextInteractive,
+                      },
+                    }
+                  : prev,
+              );
+            }}
+          />
+        );
+      }
+
+      case "occasion_picker": {
+        if (!isGreetingLiteContent(content)) {
+          return null;
+        }
+        return (
+          <OccasionPickerField
+            key={field.id}
+            label={field.label}
+            helperText={field.helperText}
+            value={content.scenes.occasion}
+            onChange={(nextOccasion) => {
+              setContent((prev) =>
+                isGreetingLiteContent(prev)
+                  ? {
+                      ...prev,
+                      scenes: {
+                        ...prev.scenes,
+                        occasion: nextOccasion,
+                      },
+                    }
+                  : prev,
+              );
+            }}
+          />
+        );
+      }
+
+      case "photos_toggle": {
+        if (!isGreetingLiteContent(content)) {
+          return null;
+        }
+        return (
+          <PhotosToggleField
+            key={field.id}
+            label={field.label}
+            helperText={field.helperText}
+            value={content.scenes.photos}
+            photoCount={content.photos.length}
+            onChange={(nextPhotosScene) => {
+              setContent((prev) =>
+                isGreetingLiteContent(prev)
+                  ? {
+                      ...prev,
+                      scenes: {
+                        ...prev.scenes,
+                        photos: nextPhotosScene,
+                      },
+                    }
+                  : prev,
+              );
+            }}
+          />
+        );
+      }
 
       default: {
         const exhaustiveCheck: never = field.type;
@@ -3442,7 +3258,12 @@ export function DynamicForm({
             <PhotoUploader
               photos={content.photos}
               photoUrls={photoUrls}
-              polaroidPhotoIndex={content.scenes.finale.polaroidPhotoIndex}
+              polaroidPhotoIndex={
+                isBirthdayStoryContent(content)
+                  ? content.scenes.finale.polaroidPhotoIndex
+                  : 0
+              }
+              enablePolaroidSelection={template.id === "birthday-story"}
               maxPhotos={maxPhotos}
               orderCode={orderCode}
               manageToken={manageToken}

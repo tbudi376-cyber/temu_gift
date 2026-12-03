@@ -3,17 +3,17 @@ import type { z } from "zod";
 import type { PublicMusicTrack } from "@/lib/api/types";
 import type { GiftThemeConfig, ResolvedTheme } from "@/lib/themes";
 
-export const TEMPLATE_IDS = ["birthday-story"] as const;
-
-export type TemplateId = (typeof TEMPLATE_IDS)[number];
-
-export const ALL_TEMPLATE_IDS = [
+export const TEMPLATE_IDS = [
   "birthday-story",
   "anniversary",
   "greeting-lite",
 ] as const;
 
-export type AllTemplateId = (typeof ALL_TEMPLATE_IDS)[number];
+export type TemplateId = (typeof TEMPLATE_IDS)[number];
+
+export const ALL_TEMPLATE_IDS = TEMPLATE_IDS;
+
+export type AllTemplateId = TemplateId;
 
 export const FORM_FIELD_TYPES = [
   "text",

@@ -92,6 +92,11 @@ export function MusicPicker({
     const audioEl = audioRef.current;
     if (audioEl) {
       audioEl.pause();
+      try {
+        audioEl.currentTime = 0;
+      } catch {
+        // Abaikan jika media belum siap direset
+      }
     }
     setIsPreviewPlaying(false);
     setPreviewTrackId(null);
@@ -169,16 +174,28 @@ export function MusicPicker({
     if (previewTrackId === track.trackId && isPreviewPlaying) {
       playSeqRef.current += 1;
       audioEl.pause();
+      try {
+        audioEl.currentTime = 0;
+      } catch {
+        // Abaikan jika media belum siap direset
+      }
       setIsPreviewPlaying(false);
+      setPreviewTrackId(null);
       setPreviewError(null);
       return;
     }
 
     const seq = ++playSeqRef.current;
     setPreviewError(null);
-    if (audioEl.getAttribute("src") !== track.filePath) {
+    const isSwitchingTrack = audioEl.getAttribute("src") !== track.filePath;
+    if (isSwitchingTrack) {
       audioEl.pause();
       audioEl.src = track.filePath;
+    }
+    try {
+      audioEl.currentTime = 0;
+    } catch {
+      // Abaikan jika metadata audio belum dimuat
     }
 
     setPreviewTrackId(track.trackId);
@@ -338,17 +355,14 @@ export function MusicPicker({
                   const isThisPlaying =
                     previewTrackId === track.trackId && isPreviewPlaying;
                   const durationLabel = formatDurationSec(track.durationSec);
-                  const metaParts = [
-                    track.artist.trim(),
-                    track.mood.trim(),
-                    durationLabel,
-                  ].filter(Boolean);
+                  const artistLabel = track.artist.trim();
+                  const moodLabel = track.mood.trim();
 
                   return (
                     <li
                       key={track.trackId}
                       className={[
-                        "flex items-center gap-2 rounded-xl border p-2 transition-colors",
+                        "flex flex-col gap-2 rounded-xl border p-2.5 transition-colors sm:flex-row sm:items-center",
                         isSelected
                           ? "border-2 border-[var(--primary)] bg-[var(--bg)]"
                           : "border-[var(--muted)]/70 bg-[var(--surface)]",
@@ -358,7 +372,7 @@ export function MusicPicker({
                         type="button"
                         onClick={() => handleSelectTrack(track.trackId)}
                         aria-pressed={isSelected}
-                        className="flex min-h-[44px] min-w-0 flex-1 items-center gap-3 rounded-lg px-2 py-1.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                        className="flex min-h-[44px] min-w-0 flex-1 items-center gap-3 rounded-lg px-2 py-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
                       >
                         <span
                           aria-hidden="true"
@@ -371,15 +385,31 @@ export function MusicPicker({
                         >
                           <Check className="h-3 w-3" />
                         </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-base font-medium text-[var(--text)]">
-                            {track.title}
-                          </span>
-                          {metaParts.length > 0 ? (
-                            <span className="block truncate text-xs text-[var(--muted)]">
-                              {metaParts.join(" · ")}
+                        <span className="min-w-0 flex-1 space-y-1">
+                          <span className="flex flex-wrap items-center gap-2">
+                            <span className="truncate text-base font-medium text-[var(--text)]">
+                              {track.title}
                             </span>
-                          ) : null}
+                            {isThisPlaying ? (
+                              <span
+                                aria-live="polite"
+                                className="inline-flex items-center rounded-md bg-[var(--primary)] px-2 py-0.5 text-xs font-semibold text-[var(--on-primary)]"
+                              >
+                                Sedang diputar
+                              </span>
+                            ) : null}
+                          </span>
+                          <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--muted)]">
+                            {artistLabel ? <span>{artistLabel}</span> : null}
+                            {moodLabel ? (
+                              <span className="inline-flex items-center rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 font-medium text-[var(--text)]">
+                                {moodLabel}
+                              </span>
+                            ) : null}
+                            {durationLabel ? (
+                              <span className="font-mono">{durationLabel}</span>
+                            ) : null}
+                          </span>
                         </span>
                       </button>
 
@@ -392,15 +422,26 @@ export function MusicPicker({
                         aria-pressed={isThisPlaying}
                         aria-label={
                           isThisPlaying
-                            ? `Jeda pratinjau ${track.title}`
+                            ? `Hentikan pratinjau ${track.title}`
                             : `Putar pratinjau ${track.title}`
                         }
-                        className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border border-[var(--muted)]/70 bg-[var(--surface)] px-3 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-50"
+                        className={[
+                          "inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl border px-3.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-50",
+                          isThisPlaying
+                            ? "border-[var(--primary)] bg-[var(--primary)] text-[var(--on-primary)]"
+                            : "border-[var(--muted)]/70 bg-[var(--surface)] text-[var(--text)] hover:border-[var(--primary)]",
+                        ].join(" ")}
                       >
                         {isThisPlaying ? (
-                          <Pause className="h-4 w-4" aria-hidden="true" />
+                          <>
+                            <Pause className="h-4 w-4 shrink-0" aria-hidden="true" />
+                            <span>Hentikan</span>
+                          </>
                         ) : (
-                          <Play className="h-4 w-4" aria-hidden="true" />
+                          <>
+                            <Play className="h-4 w-4 shrink-0" aria-hidden="true" />
+                            <span>Putar</span>
+                          </>
                         )}
                       </button>
                     </li>

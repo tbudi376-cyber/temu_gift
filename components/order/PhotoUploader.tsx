@@ -23,6 +23,7 @@ export interface PhotoUploaderProps {
   photos: OrderPhotoItem[];
   photoUrls: Record<string, string>;
   polaroidPhotoIndex: number;
+  enablePolaroidSelection?: boolean;
   maxPhotos: number;
   orderCode: string;
   manageToken?: string;
@@ -30,6 +31,7 @@ export interface PhotoUploaderProps {
   onPhotosChange: (
     nextPhotos: OrderPhotoItem[],
     nextPhotoUrls: Record<string, string>,
+    deletedIndex?: number,
   ) => void;
   onPolaroidIndexChange: (index: number) => void;
   onBusyChange?: (busy: boolean) => void;
@@ -88,6 +90,7 @@ export function PhotoUploader({
   photos,
   photoUrls,
   polaroidPhotoIndex,
+  enablePolaroidSelection = true,
   maxPhotos,
   orderCode,
   manageToken = "",
@@ -486,21 +489,23 @@ export function PhotoUploader({
 
       latestPhotosRef.current = nextPhotos;
       latestPhotoUrlsRef.current = nextPhotoUrls;
-      onPhotosChangeRef.current(nextPhotos, nextPhotoUrls);
+      onPhotosChangeRef.current(nextPhotos, nextPhotoUrls, actualDeletedIndex);
 
-      const currentPolaroid = polaroidIndexRef.current;
-      let nextPolaroid = currentPolaroid;
-      if (nextPhotos.length === 0 || actualDeletedIndex === currentPolaroid) {
-        nextPolaroid = 0;
-      } else if (actualDeletedIndex < currentPolaroid) {
-        nextPolaroid = currentPolaroid - 1;
-      } else if (currentPolaroid >= nextPhotos.length) {
-        nextPolaroid = 0;
-      }
+      if (enablePolaroidSelection) {
+        const currentPolaroid = polaroidIndexRef.current;
+        let nextPolaroid = currentPolaroid;
+        if (nextPhotos.length === 0 || actualDeletedIndex === currentPolaroid) {
+          nextPolaroid = 0;
+        } else if (actualDeletedIndex < currentPolaroid) {
+          nextPolaroid = currentPolaroid - 1;
+        } else if (currentPolaroid >= nextPhotos.length) {
+          nextPolaroid = 0;
+        }
 
-      if (nextPolaroid !== currentPolaroid) {
-        polaroidIndexRef.current = nextPolaroid;
-        onPolaroidIndexChangeRef.current(nextPolaroid);
+        if (nextPolaroid !== currentPolaroid) {
+          polaroidIndexRef.current = nextPolaroid;
+          onPolaroidIndexChangeRef.current(nextPolaroid);
+        }
       }
 
       setNoticeMessage("Foto berhasil dihapus dari galeri.");
@@ -678,7 +683,8 @@ export function PhotoUploader({
                   ? fallbackUrl
                   : "";
 
-            const isPolaroid = polaroidPhotoIndex === index;
+            const isPolaroid =
+              enablePolaroidSelection && polaroidPhotoIndex === index;
             const isDeleting = Boolean(deletingAssetIds[photo.assetId]);
             const deleteError = deleteErrors[photo.assetId];
             const captionInputId = `${baseId}-caption-${photo.assetId}`;
@@ -759,29 +765,31 @@ export function PhotoUploader({
                     </div>
 
                     <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-                      <button
-                        type="button"
-                        onClick={() => onPolaroidIndexChange(index)}
-                        aria-pressed={isPolaroid}
-                        className={[
-                          "inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border px-3.5 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]",
-                          isPolaroid
-                            ? "border-[var(--primary)] bg-[var(--primary)] text-[var(--on-primary)]"
-                            : "border-[var(--muted)]/70 bg-[var(--surface)] text-[var(--text)] hover:border-[var(--primary)]",
-                        ].join(" ")}
-                      >
-                        {isPolaroid ? (
-                          <Check
-                            className="h-4 w-4 shrink-0"
-                            aria-hidden="true"
-                          />
-                        ) : null}
-                        <span>
-                          {isPolaroid
-                            ? "Foto Polaroid Utama"
-                            : "Jadikan Foto Polaroid"}
-                        </span>
-                      </button>
+                      {enablePolaroidSelection ? (
+                        <button
+                          type="button"
+                          onClick={() => onPolaroidIndexChange(index)}
+                          aria-pressed={isPolaroid}
+                          className={[
+                            "inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border px-3.5 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]",
+                            isPolaroid
+                              ? "border-[var(--primary)] bg-[var(--primary)] text-[var(--on-primary)]"
+                              : "border-[var(--muted)]/70 bg-[var(--surface)] text-[var(--text)] hover:border-[var(--primary)]",
+                          ].join(" ")}
+                        >
+                          {isPolaroid ? (
+                            <Check
+                              className="h-4 w-4 shrink-0"
+                              aria-hidden="true"
+                            />
+                          ) : null}
+                          <span>
+                            {isPolaroid
+                              ? "Foto Polaroid Utama"
+                              : "Jadikan Foto Polaroid"}
+                          </span>
+                        </button>
+                      ) : null}
 
                       <button
                         type="button"

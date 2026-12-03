@@ -51,8 +51,11 @@ import {
   themeConfigSchema,
 } from "@/lib/order-schema";
 import type { GiftThemeConfig } from "@/lib/themes";
-import { getTemplate, type RegisteredTemplate } from "@/templates";
-import type { BirthdayStoryContent } from "@/templates/birthday-story/schema";
+import {
+  getTemplate,
+  type AnyGiftContent,
+  type RegisteredTemplate,
+} from "@/templates";
 
 type ManageTab = "payment" | "edit";
 
@@ -144,15 +147,18 @@ function normalizeOrderStatus(raw: string): OrderStatus {
   return "draft";
 }
 
-function extractInitialTheme(rawTheme: unknown): GiftThemeConfig {
+function extractInitialTheme(
+  rawTheme: unknown,
+  fallbackTheme: GiftThemeConfig = DEFAULT_THEME,
+): GiftThemeConfig {
   const parsed = themeConfigSchema.safeParse(rawTheme);
-  return parsed.success ? parsed.data : DEFAULT_THEME;
+  return parsed.success ? parsed.data : fallbackTheme;
 }
 
 function extractInitialContent(
   rawContent: Record<string, unknown> | null | undefined,
   template: RegisteredTemplate,
-): BirthdayStoryContent {
+): AnyGiftContent {
   if (
     rawContent &&
     typeof rawContent === "object" &&
@@ -160,7 +166,7 @@ function extractInitialContent(
     typeof rawContent.scenes === "object" &&
     rawContent.scenes !== null
   ) {
-    return rawContent as unknown as BirthdayStoryContent;
+    return rawContent as unknown as AnyGiftContent;
   }
   return template.createEmptyContent();
 }
@@ -922,8 +928,14 @@ export default function KelolaPage() {
     [readyOrder, readyTemplate],
   );
   const initialTheme = useMemo(
-    () => (readyOrder ? extractInitialTheme(readyOrder.theme) : DEFAULT_THEME),
-    [readyOrder],
+    () =>
+      readyOrder
+        ? extractInitialTheme(
+            readyOrder.theme,
+            readyTemplate?.defaultTheme ?? DEFAULT_THEME,
+          )
+        : DEFAULT_THEME,
+    [readyOrder, readyTemplate],
   );
   const initialPhotos = useMemo(
     () => (readyOrder ? extractInitialPhotos(readyOrder) : []),

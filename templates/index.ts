@@ -1,18 +1,31 @@
+import { anniversaryTemplate } from "./anniversary";
+import type { AnniversaryContent } from "./anniversary/schema";
 import { birthdayStoryTemplate } from "./birthday-story";
 import type { BirthdayStoryContent } from "./birthday-story/schema";
+import { greetingLiteTemplate } from "./greeting-lite";
+import type { GreetingLiteContent } from "./greeting-lite/schema";
 import { TEMPLATE_IDS, type TemplateDefinition, type TemplateId } from "./types";
+
+export type AnyGiftContent =
+  | BirthdayStoryContent
+  | AnniversaryContent
+  | GreetingLiteContent;
 
 export interface TemplateRegistryMap {
   "birthday-story": TemplateDefinition<BirthdayStoryContent>;
+  anniversary: TemplateDefinition<AnniversaryContent>;
+  "greeting-lite": TemplateDefinition<GreetingLiteContent>;
 }
 
 export type RegisteredTemplate = TemplateRegistryMap[TemplateId];
 
 /**
- * Registry resmi seluruh template yang aktif pada Fase 1.
+ * Registry resmi seluruh template aktif pada Temu Waktu Gift.
  */
 export const TEMPLATE_REGISTRY: TemplateRegistryMap = {
   "birthday-story": birthdayStoryTemplate,
+  anniversary: anniversaryTemplate,
+  "greeting-lite": greetingLiteTemplate,
 };
 
 /**
@@ -33,7 +46,7 @@ export function getAvailableTemplates(): RegisteredTemplate[] {
 }
 
 /**
- * Mengembalikan daftar ID template yang tersedia pada fase ini.
+ * Mengembalikan daftar ID template yang tersedia.
  */
 export function getAvailableTemplateIds(): TemplateId[] {
   return [...TEMPLATE_IDS];

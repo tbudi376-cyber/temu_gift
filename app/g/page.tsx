@@ -30,6 +30,7 @@ import {
   type GetGiftResult,
 } from "@/lib/api";
 import { getTemplate } from "@/templates";
+import type { TemplateDefinition } from "@/templates/types";
 
 const UNLOCK_STORAGE_PREFIX = "twg_unlock_";
 const VIEW_DEDUP_PREFIX = "twg_view_";
@@ -591,8 +592,10 @@ export default function GiftPage() {
     <ThemeProvider theme={activeTheme}>
       <SceneRunner
         key={gift.publicId}
-        template={template}
-        content={parsedContent.data}
+        template={
+          template as unknown as TemplateDefinition<Record<string, unknown>>
+        }
+        content={parsedContent.data as unknown as Record<string, unknown>}
         photoUrls={gift.photoUrls}
         onFirstSceneStart={handleFirstSceneStart}
       />

@@ -24,8 +24,11 @@ import type {
 } from "@/lib/api/types";
 import { formatRupiah, themeConfigSchema } from "@/lib/order-schema";
 import type { GiftThemeConfig } from "@/lib/themes";
-import { getTemplate, type RegisteredTemplate } from "@/templates";
-import type { BirthdayStoryContent } from "@/templates/birthday-story/schema";
+import {
+  getTemplate,
+  type AnyGiftContent,
+  type RegisteredTemplate,
+} from "@/templates";
 import type { AllTemplateId } from "@/templates/types";
 
 export interface OrderWizardClientProps {
@@ -52,7 +55,7 @@ interface ActiveOrderSession {
   orderStatus: OrderStatus;
   draftExpiresAt: string;
   priceIdr: number;
-  initialContent: BirthdayStoryContent;
+  initialContent: AnyGiftContent;
   initialTheme: GiftThemeConfig;
   initialBuyerName: string;
   initialBuyerWhatsapp: string;
@@ -197,15 +200,18 @@ function normalizeOrderStatus(raw: string): OrderStatus {
   return "draft";
 }
 
-function extractInitialTheme(rawTheme: unknown): GiftThemeConfig {
+function extractInitialTheme(
+  rawTheme: unknown,
+  fallbackTheme: GiftThemeConfig = DEFAULT_THEME,
+): GiftThemeConfig {
   const parsed = themeConfigSchema.safeParse(rawTheme);
-  return parsed.success ? parsed.data : DEFAULT_THEME;
+  return parsed.success ? parsed.data : fallbackTheme;
 }
 
 function extractInitialContent(
   rawContent: Record<string, unknown> | null | undefined,
   template: RegisteredTemplate,
-): BirthdayStoryContent {
+): AnyGiftContent {
   if (
     rawContent &&
     typeof rawContent === "object" &&
@@ -213,7 +219,7 @@ function extractInitialContent(
     typeof rawContent.scenes === "object" &&
     rawContent.scenes !== null
   ) {
-    return rawContent as unknown as BirthdayStoryContent;
+    return rawContent as unknown as AnyGiftContent;
   }
   return template.createEmptyContent();
 }
@@ -317,7 +323,7 @@ async function createFreshOrderSession(
           ? created.data.priceIdr
           : (config?.priceIdr ?? 0),
       initialContent: template.createEmptyContent(),
-      initialTheme: DEFAULT_THEME,
+      initialTheme: template.defaultTheme ?? DEFAULT_THEME,
       initialBuyerName: "",
       initialBuyerWhatsapp: "",
       initialCustomSlug: "",
@@ -374,7 +380,10 @@ async function runBootstrapOrderWizard(
           priceIdr:
             order.priceIdr > 0 ? order.priceIdr : (config?.priceIdr ?? 0),
           initialContent: extractInitialContent(order.content, template),
-          initialTheme: extractInitialTheme(order.theme),
+          initialTheme: extractInitialTheme(
+            order.theme,
+            template.defaultTheme ?? DEFAULT_THEME,
+          ),
           initialBuyerName: order.buyerName ?? "",
           initialBuyerWhatsapp: order.buyerWhatsapp ?? "",
           initialCustomSlug: order.customSlug ?? "",
@@ -462,7 +471,7 @@ async function runBootstrapOrderWizard(
           ? created.data.priceIdr
           : (config?.priceIdr ?? 0),
       initialContent: template.createEmptyContent(),
-      initialTheme: DEFAULT_THEME,
+      initialTheme: template.defaultTheme ?? DEFAULT_THEME,
       initialBuyerName: "",
       initialBuyerWhatsapp: "",
       initialCustomSlug: "",
@@ -734,7 +743,7 @@ export function OrderWizardClient({ templateId }: OrderWizardClientProps) {
     phase.status === "ready" ? phase.config?.termsVersion : undefined;
 
   return (
-    <ThemeProvider theme={DEFAULT_THEME}>
+    <ThemeProvider theme={template.defaultTheme ?? DEFAULT_THEME}>
       <div className="mx-auto w-full max-w-2xl px-4 py-6 pb-16 sm:px-6 sm:py-10">
         <header className="mb-4 space-y-3 sm:mb-6 sm:space-y-4">
           <nav

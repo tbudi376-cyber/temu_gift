@@ -25,6 +25,7 @@ import {
   type ThemePresetId,
 } from "@/lib/themes";
 import { getTemplate } from "@/templates";
+import type { TemplateDefinition } from "@/templates/types";
 
 const DEMO_PASSWORD = "bintang25";
 const DEMO_PASSWORD_HINT = "Nama benda langit + tanggal jadian fiktif (bintang25)";
@@ -38,11 +39,13 @@ export interface DemoPlayerClientProps {
  */
 export function DemoPlayerClient({ templateId }: DemoPlayerClientProps) {
   const template = getTemplate(templateId);
+  const initialTheme = template?.defaultTheme ?? {
+    presetId: "rose" as ThemePresetId,
+    motion: THEME_PRESETS.rose.defaultMotion,
+  };
 
-  const [presetId, setPresetId] = useState<ThemePresetId>("rose");
-  const [motion, setMotion] = useState<MotionStyle>(
-    THEME_PRESETS.rose.defaultMotion,
-  );
+  const [presetId, setPresetId] = useState<ThemePresetId>(initialTheme.presetId);
+  const [motion, setMotion] = useState<MotionStyle>(initialTheme.motion);
   const [isToolbarOpen, setIsToolbarOpen] = useState(false);
   const [isLockPreviewActive, setIsLockPreviewActive] = useState(false);
   const [runnerKey, setRunnerKey] = useState(0);
@@ -126,11 +129,18 @@ export function DemoPlayerClient({ templateId }: DemoPlayerClientProps) {
         <>
           <SceneRunner
             key={runnerKey}
-            template={template}
-            content={template.demoContent}
+            template={
+              template as unknown as TemplateDefinition<Record<string, unknown>>
+            }
+            content={
+              template.demoContent as unknown as Record<string, unknown>
+            }
             photoUrls={template.demoPhotoUrls}
           />
-          <MusicPlayer music={template.demoContent.music} musicTrack={null} />
+          <MusicPlayer
+            music={template.demoContent.music}
+            musicTrack={template.demoMusicTrack ?? null}
+          />
         </>
       )}
 
