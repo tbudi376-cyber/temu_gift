@@ -188,4 +188,14 @@ Lingkungan uji live (1 Desember 2026):
 - **Checkpoint Arsitektur (`improve-codebase-architecture`):**
   - Laporan visual sementara dibuat di `/data/user/0/com.agy/files/usr/tmp/architecture-review-fase3.html`.
   - 4 kandidat pendalaman diidentifikasi: (1) **Strong [Top Recommendation]:** *Persistence & Batch-Mutation Seam* (`sheets.ts` / `AdminRepository` / `OrderRepository`), (2) **Strong:** *Frontend Order Session, Credential & Mode Seam* (`kelola`, `preview`, `OrderWizardClient`, `DynamicForm`), (3) **Worth exploring:** *Apps Script Request Guard, Auth & Action Dispatch* (`Code.ts`, `order-handlers.ts`, `report-handler.ts`), (4) **Speculative:** *Shared Pure Domain Validation Seam* (`apps-script/src/core/` vs `lib/`).
-- **Deploy Live (`clasp push`):** Sengaja **ditahan** menunggu konfirmasi pemilik setelah mengisi Script Properties `ADMIN_SECRET` dan `SITE_URL`.
+- **Deploy Live & Uji End-to-End Fase 3 (`@10` & Cloudflare Pages `fase-3`, 2–3 Desember 2026):** **LULUS**.
+  - **Backend API:** Google Apps Script Web App deployment **`@10`** (`AKfycbykjUUhl5fwo8a6n2b5xt7AbE2_U4bxRo1ezlja9BnhnsPCL7zgpq2jodr-WYI6mlok8g` — *Fase 3 - Admin, Cron, Rekonsiliasi & Report*).
+  - **Frontend Preview:** `https://fase-3.temu-waktu-gift-spike.pages.dev` (`https://641c188f.temu-waktu-gift-spike.pages.dev`, Cloudflare Pages, `--branch fase-3`), dibangun dari `06bb6db` dengan `NEXT_PUBLIC_API_URL` mengarah ke `@10` (`4` kecocokan ID deployment di `out/`, `0` rahasia/CDN/`gsap`).
+
+| Uji Live | Hasil | Bukti & Catatan Terukur |
+|---|---|---|
+| **`GET/POST ping`, `getPublicConfig`, `track TW-U8DX3NE4` (`@10`)** | **LULUS** | `GET ping`: `1.69s` (`phase: 3`); `POST ping`: `2.53s` (`phase: 3`); `getPublicConfig`: `3.86s` (`priceIdr: 35000`, `termsVersion: "v1"`, 3 template); `track TW-U8DX3NE4`: `2.65s` (terkonfirmasi `status: "in_review"` sebelum persetujuan admin). |
+| **Cloudflare Pages Preview (`fase-3`)** | **LULUS (`HTTP/2 200`)** | `/`, `/kelola/TW-U8DX3NE4`, `/preview/TW-U8DX3NE4`, `/lacak/TW-U8DX3NE4`, dan `/g/demo-sari-bimo` mengembalikan `HTTP/2 200`, `x-frame-options: DENY`, CSP `frame-ancestors 'none'; object-src 'none'`, dan `x-robots-tag: noindex, nofollow` pada rute privat. |
+| **Menu Google Sheet & Aksi Order (`TW-U8DX3NE4` & uji lain)** | **LULUS (Uji Pemilik)** | Pemilik memverifikasi `Buat kode pengujian`, `Setujui order terpilih` (`TW-U8DX3NE4`), `Perpanjang order terpilih` (+30 hari), `Tolak order terpilih`, `Hapus permanen order terpilih` (`TW-EX88RM6K` beserta file bukti bayarnya di Drive), dan kelengkapan catatan di tab `Audit`. |
+| **Mode Admin `?a=` & Tombol `Laporkan`** | **LULUS (Uji Pemilik)** | `?a=` bekerja di `/preview` dan `/kelola` mode admin; fitur `Report` pada `/g` -> `Tangguhkan / Aktifkan kembali` dari tab `Reports` -> aktifkan kembali berfungsi penuh di Sheet, Drive, dan browser. |
+| **Trigger Cron Harian & Rekonsiliasi Drive** | **LULUS (Uji Pemilik)** | `Pasang/Periksa Trigger Cron Harian` terverifikasi idempoten; `Rekonsiliasi File Drive Yatim` melaporkan `0` file/folder yatim setelah pembersihan `TW-EX88RM6K`. |

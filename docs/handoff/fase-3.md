@@ -1,14 +1,14 @@
 # Handoff Fase 3 — Admin Sheet Menu, Tanda Tangan `?a=`, Cron Harian, Rekonsiliasi Drive & `report`
 
-**Tanggal:** 2 Desember 2026
-**Branch:** `fase-3` (berangkat dari `master` @ `c0bc147`)
-**Commit implementasi terakhir sebelum penutupan:** `06bb6db` (`fix(fase-3): harden auth probe throttle, sanitize report cache key, skip admin hidden strict checks`)
+**Tanggal:** 2–3 Desember 2026
+**Branch:** `fase-3` -> digabung lokal ke `master` tanpa push ke remote (basis awal `master` @ `c0bc147`)
+**Commit implementasi terakhir sebelum penutupan:** `06bb6db` (`fix(security,ui): harden order auth failure throttle, atomic report per-gift limit, and admin strict save`)
 
 ---
 
 ## 1. Status Akhir & Ringkasan Pencapaian
 
-Seluruh cakupan Fase 3 (`Task 0` s.d. `Task 9`) beserta tindak lanjut Audit Keamanan §D dan Final Fix Wave telah selesai dikerjakan dan terverifikasi secara lokal di branch `fase-3`:
+Seluruh cakupan Fase 3 (`Task 0` s.d. `Task 9`), tindak lanjut Audit Keamanan §D, deploy live (`@10` + Cloudflare Pages `fase-3`), dan uji manual live di Google Sheet, Google Drive, serta browser telah selesai dan **LULUS**:
 
 1. **Tindak Lanjut Fase 2 (`[MED-1]` & `drive.ts`):**
    - `CacheStore.withLock` berbasis `LockService.getScriptLock()` (3 detik) dipakai secara berurutan di luar `sheets.ts` `withScriptLock` (tanpa lock bersarang) di `apps-script/src/Code.ts`.
@@ -50,7 +50,7 @@ Seluruh cakupan Fase 3 (`Task 0` s.d. `Task 9`) beserta tindak lanjut Audit Keam
 
 ---
 
-## 3. Verifikasi Lokal, Review, Audit & Arsitektur
+## 3. Verifikasi Lokal, Review, Audit, Arsitektur & Uji Live
 
 | Pemeriksaan | Ruang Lingkup | Hasil |
 |---|---|---|
@@ -61,24 +61,25 @@ Seluruh cakupan Fase 3 (`Task 0` s.d. `Task 9`) beserta tindak lanjut Audit Keam
 | Next.js Static Export | `NEXT_TEST_WASM_DIR=... npx next build --webpack` | **10/10 rute statis LULUS**; `0` rahasia/CDN/GSAP/`dangerouslySetInnerHTML` |
 | Code Review (`master..06bb6db`) | Whole-branch review + scoped re-review `06bb6db` | **Approved / Ready to merge: Yes** (0 Critical, 0 Important) |
 | Security Audit (§D) | Read-only audit Fase 1–3 | **0 Critical, 0 High**, `[MED-1]` ditutup `06bb6db`, `[MED-2]` ditunda ke Fase 5, **4 Low** |
-| Architecture Checkpoint | `improve-codebase-architecture` | 4 kandidat pendalaman diidentifikasi; laporan HTML di `/data/user/0/com.agy/files/usr/tmp/architecture-review-fase3.html` |
+| Architecture Checkpoint | `improve-codebase-architecture` | 4 kandidat pendalaman diidentifikasi (referensi saja); laporan HTML di `/data/user/0/com.agy/files/usr/tmp/architecture-review-fase3.html` |
+| Deploy Apps Script `@10` & Smoke Test | `clasp push --force` + `clasp deploy` + `curl` (`GET/POST ping`, `getPublicConfig`, `track TW-U8DX3NE4`) | **LULUS** (`phase: 3`, `TW-U8DX3NE4` `in_review` sebelum disetujui) |
+| Cloudflare Pages Preview (`fase-3`) | `wrangler pages deploy out --branch fase-3` (`NEXT_PUBLIC_API_URL` -> `@10`) + `HEAD` rute utama & privat | **LULUS (`HTTP/2 200`)** (`https://fase-3.temu-waktu-gift-spike.pages.dev`, `DENY`, CSP, `noindex, nofollow`) |
+| Uji Manual Live Pemilik | Sheet + Drive + Browser: Create Test Order, Approve `TW-U8DX3NE4`, `?a=` Preview & Edit Admin, `Report` -> Suspend dari `Reports` -> Unsuspend, Extend +30 hari, Reject & Permanent Delete `TW-EX88RM6K` (+ file bukti bayar Drive), Trigger Cron Harian idempoten, Rekonsiliasi Drive (`0` yatim), & `Audit` | **LULUS (Semua Skenario)** |
 
 ---
 
 ## 4. Belum Teruji / Ditunda / Backlog Minor
 
-- **Belum bisa diuji tanpa deploy live:**
-  - `clasp push` sengaja **belum dijalankan** menunggu konfirmasi pemilik dan pengisian Script Properties **`ADMIN_SECRET`** (≥ 16 karakter acak) serta **`SITE_URL`** (`https://...`) pada Apps Script.
-  - Uji interaktif langsung di Google Sheets UI menu **"Temu Waktu"** (`onOpen`, dialog prompt Setujui/Tolak/Perpanjang/Tangguhkan/Hapus permanen/Buat kode uji/Trigger cron/Cek rekonsiliasi).
-  - Eksekusi `runDailyMaintenance` dan `cleanupOrphanDriveFiles({ dryRun: false })` pada Spreadsheet + Google Drive nyata (termasuk `Drive.Files.remove` Advanced Drive Service pada baris terenkripsi/foto/bukti bayar asli).
-  - Uji browser & perangkat nyata untuk alur `?a=` (`/preview/<kode>?a=...` dan `/kelola/<kode>?a=...`), tombol `"Laporkan"` (`ReportDialog`) pada mobile Safari / Android Chrome / WhatsApp in-app browser, serta pengecekan perilaku `DynamicForm` admin strict mode saat runtime UI (karena repo belum memiliki test harness komponen React/DOM).
+- **Belum teruji otomatis / runtime terpisah:**
+  - Eksekusi terjadwal otomatis `runDailyMaintenance` oleh pemicu harian jam `02:00` di produksi seiring waktu (trigger sudah terpasang idempoten; logika batch/idempoten sudah diuji penuh di Vitest).
+  - Pengujian otomatis komponen React/DOM (seperti perilaku runtime `DynamicForm` mode admin); repo belum memakai harness test DOM, sedangkan static check + uji manual browser sudah lulus.
 - **Item keamanan & arsitektur terbuka:**
   - `[MED-2]` (dari Fase 2): Widget Turnstile frontend + izin CSP `https://challenges.cloudflare.com` + menunda `createOrder` hingga interaksi pengguna pertama — dijadwalkan untuk **Fase 5**.
   - `LOW-1`: Sebagian penghitung rate limit selain `order_auth_fail` dan `report` (`CREATE_ORDER`, `UNLOCK`, `CHECK_SLUG`, `TRACK`, `VIEW`, `SAVE_ORDER`, `MEDIA_UPLOAD`) masih memakai pola non-atomik, dan `CacheService` tetap fail-open bila `CacheStore` melempar error.
   - `LOW-2`: Permintaan `report` atau `view` berulang dengan `publicId` palsu tetap menghabiskan kuota global sebelum cek Sheets (`findGiftByPublicId`).
   - `LOW-3`: Celah TOCTOU kecil saat penghapusan foto (`handleDeletePhoto`) atau hapus permanen (`permanentlyDeleteOrder`) dengan edit konkuren tepat di antara bacaan dan lock.
-  - `LOW-4`: `readTabDataRows` mengembalikan `[]` jika tab `Orders` tidak ditemukan; hindari menjalankan `cleanupOrphanDriveFiles({ dryRun: false })` tanpa `Orders` sheet yang sehat (sudah ada pengaman folder root + dry-run default).
-- **Kandidat arsitektur (`improve-codebase-architecture`) yang layak dipertimbangkan sebelum atau selama Fase 4/5:**
+  - `LOW-4`: `readTabDataRows` mengembalikan `[]` jika tab `Orders` tidak ditemukan; hindari menjalankan `cleanupOrphanDriveFiles()` tanpa `Orders` sheet yang sehat (pengaman folder root tetap aktif dan cek menu memakai `dryRun: true`).
+- **Kandidat arsitektur (`improve-codebase-architecture`) — dicatat sebagai referensi:**
   1. *(Rekomendasi utama — Strong)* Perdalam seam persistensi transaksi di `apps-script/src/sheets.ts` (`OrderRepository` / `AdminRepository` -> operasi atomik per transaksi domain & batch cron).
   2. *(Strong)* Konsolidasikan manajemen sesi, kredensial (`?t=`/`?a=`), hidrasi data, dan cache `localStorage` dari `kelola`, `preview`, `OrderWizardClient`, dan `DynamicForm` ke satu modul sesi di `lib/`.
   3. *(Worth exploring)* Satukan guard permintaan & otorisasi (`honeypot`, Turnstile, dual rate limit, verifikasi `?t=`/`?a=`) serta tabel dispatch `Code.ts`.
@@ -88,9 +89,9 @@ Seluruh cakupan Fase 3 (`Task 0` s.d. `Task 9`) beserta tindak lanjut Audit Keam
 
 ## 5. Langkah Lanjutan untuk Sesi Berikutnya (Fase 4 — Polish UI, Optimasi Mobile & Copy Bahasa Indonesia)
 
-1. **Sebelum menutup/deploy Fase 3:**
-   - Pastikan pemilik telah mengisi Script Properties **`ADMIN_SECRET`** dan **`SITE_URL`** di Apps Script, konfirmasi sebelum menjalankan `clasp push`, lalu uji live menu **"Temu Waktu"** & rute `?a=` / `report`.
-   - Tentukan opsi cabang `fase-3` (`finishing-a-development-branch`: merge ke `master`, push + PR, atau tetap di `fase-3`) dan putuskan apakah ingin mengeksplorasi **Kandidat Arsitektur #1 (`sheets.ts` persistence seam)** sebelum memulai Fase 4.
+1. **Status Branch Saat Penutupan:**
+   - Branch `fase-3` telah **di-merge secara lokal ke `master`** (tanpa `git push` ke remote) dan branch `fase-3` lokal sudah dibersihkan.
+   - Mulai Fase 4 dari `master` terbaru (atau buat branch baru `fase-4` dari `master`).
 2. **Skill workflow Fase 4 (`docs/SKILLS_WORKFLOW.md` §3):**
    - Baca terlebih dahulu `AGENTS.md`, `CONTEXT.md`, `DESIGN.md`, `docs/PRD.md`, `docs/DECISIONS.md`, dan `docs/handoff/fase-3.md`.
    - Rencana: `writing-plans` -> `docs/plans/fase-4.md` -> tunggu persetujuan `"lanjut"`.
