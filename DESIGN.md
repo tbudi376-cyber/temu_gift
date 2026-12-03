@@ -252,7 +252,7 @@ Seluruh 3 template dan layar `UnlockScene` memakai lima primitif terstandar agar
 - **Border & Contrast:** Latar `--bg` di atas permukaan `--surface` dengan `border-[var(--muted)]/70` (`>= 3,17:1` di semua preset; berubah menjadi `border-[var(--primary)]` saat error) dan tombol tampil/sembunyi sandi `44×44px`.
 
 ### Letter Paper Surface (`LetterScene`, `LetterSection`, & `MessageScene`)
-- **Shape & Measure:** Satu `GiftPaperCard` tunggal `max-w-[65ch]`, `padding="lg"` (`px-6 py-7 sm:px-9 sm:py-9`), garis header surat `border-b border-[var(--border)]`, paragraf pembuka `font-serif text-lg sm:text-[19px]`, paragraf isi `text-base sm:text-[17px]`, dan tanda tangan `font-script` (`>= 24px`) tanpa kartu bersarang.
+- **Shape & Measure:** Satu `GiftPaperCard` tunggal `max-w-[65ch]`, `padding="lg"` (`px-6 py-7 sm:px-9 sm:py-9`), garis header surat `border-b border-[var(--border)]`, paragraf pembuka `font-serif text-lg sm:text-[19px]`, paragraf isi `text-base sm:text-[17px]` tanpa kartu bersarang. Tanda tangan `font-script` (`>= 24px`) ditampilkan pada akhir surat di `LetterScene` / `LetterSection`, sementara `greeting-lite` menempatkan tanda tangan `font-script` pada `ClosingScene`.
 
 ### Polaroid Frame & Thumbnail Switcher (`FinaleScene` — `birthday-story`)
 - **Shape:** Bingkai `rounded-2xl`, `GiftMediaFrame` di dalam, caption `font-script` (`>= 20px`) di bawah foto, pemilih thumbnail `48×48px` (`rounded-lg`) bila foto `> 1`, serta `GiftBrandFooter`.

@@ -199,3 +199,39 @@ Lingkungan uji live (1 Desember 2026):
 | **Menu Google Sheet & Aksi Order (`TW-U8DX3NE4` & uji lain)** | **LULUS (Uji Pemilik)** | Pemilik memverifikasi `Buat kode pengujian`, `Setujui order terpilih` (`TW-U8DX3NE4`), `Perpanjang order terpilih` (+30 hari), `Tolak order terpilih`, `Hapus permanen order terpilih` (`TW-EX88RM6K` beserta file bukti bayarnya di Drive), dan kelengkapan catatan di tab `Audit`. |
 | **Mode Admin `?a=` & Tombol `Laporkan`** | **LULUS (Uji Pemilik)** | `?a=` bekerja di `/preview` dan `/kelola` mode admin; fitur `Report` pada `/g` -> `Tangguhkan / Aktifkan kembali` dari tab `Reports` -> aktifkan kembali berfungsi penuh di Sheet, Drive, dan browser. |
 | **Trigger Cron Harian & Rekonsiliasi Drive** | **LULUS (Uji Pemilik)** | `Pasang/Periksa Trigger Cron Harian` terverifikasi idempoten; `Rekonsiliasi File Drive Yatim` melaporkan `0` file/folder yatim setelah pembersihan `TW-EX88RM6K`. |
+
+---
+
+## Fase 4 — Keputusan Teknis & Hasil Verifikasi Lokal (3 Desember 2026)
+
+1. **Validasi Multi-Template Lintas Lapisan (`anniversary` & `greeting-lite`)**
+   - **Konteks:** Fase 4 menambahkan template `anniversary` (maks 12 foto, 8 bagian termasuk `timeline` 3–8 momen dan `interactive` + `preClosing` opsional) dan `greeting-lite` (maks 4 foto, `occasion`, `message` 1–900 karakter).
+   - **Keputusan:** `ORDERABLE_TEMPLATE_IDS` di `apps-script/src/core/order-validation.ts` dan `TEMPLATE_IDS` / `TEMPLATES` di `templates/` mempromosikan ketiga template (`birthday-story`, `anniversary`, `greeting-lite`). Batas foto per template ditegakkan di klien (`PhotoUploader.tsx` via `template.maxPhotos`), skema Zod frontend (`templates/anniversary/schema.ts`, `templates/greeting-lite/schema.ts`, `lib/order-schema.ts`), dan server Apps Script (`apps-script/src/core/media.ts`, `order-validation.ts`, `order-handlers.ts`, serta atomik di dalam `withScriptLock` pada `sheets.ts`).
+2. **Paritas Sinkronisasi `photoIndex` saat Hapus Foto (`syncContentAfterPhotoChange` vs `handleDeletePhoto`)**
+   - **Keputusan:** Penghapusan foto di `lib/template-form-adapter.ts` (`syncContentAfterPhotoChange`) dan `apps-script/src/core/order-handlers.ts` (`handleDeletePhoto`) memakai aturan pergeseran indeks yang identik: selain memperbarui `polaroidPhotoIndex` untuk `birthday-story`, keduanya menggeser atau membersihkan `timeline.items[].photoIndex` untuk `anniversary` ketika foto dihapus (termasuk penjagaan `deletedIndex >= 0`).
+3. **Isolasi Chunk GSAP di `anniversary` Menggunakan Client Wrapper `next/dynamic`**
+   - **Konteks:** Next.js 16 melarang `next/dynamic(..., { ssr: false })` langsung di modul yang diimpor Server Component (`/demo/[templateId]` dan `/pesan/[templateId]`), namun bundle `birthday-story` dan `greeting-lite` tidak boleh memuat GSAP.
+   - **Keputusan:** `templates/anniversary/scroll-motion.ts` memuat `gsap` dan `gsap/ScrollTrigger` hanya lewat `import(...)` dinamis dengan cleanup `ctx.revert()` dan bypass total saat `prefers-reduced-motion` aktif. Komponen UI dibungkus melalui `"use client"` `templates/anniversary/scenes/AnniversaryScrollLoader.tsx` yang memanggil `next/dynamic(() => import("./AnniversaryScrollExperience"), { ssr: false })` (sesuai `node_modules/next/dist/docs/01-app/02-guides/lazy-loading.md`).
+4. **Tombol Penghindar Aksesibel & `greeting-lite` Tanpa Konfeti untuk `maaf`**
+   - **Keputusan:** `InteractiveSection` (`templates/anniversary/scenes/InteractiveSection.tsx`) mengisolasi tombol **"Tidak"** di arena sudut aman tersendiri (`min-h-[112px]`) di bawah tombol **"Ya"** yang stabil; perpindahan hanya dipicu hover `pointerType === "mouse"` atau ketukan touch/keyboard hingga maksimal 5 kali (lalu menetap ramah dan mengumumkan status via `aria-live="polite"`), sementara saat `prefers-reduced-motion` aktif posisi tidak berpindah. `GallerySection` menyediakan lightbox dengan focus trap `Tab`/`Shift+Tab`, navigasi `Escape`/`ArrowLeft`/`ArrowRight`, serta pemulihan fokus. Di `greeting-lite`, `OCCASION_META` memastikan `maaf`, `terima_kasih`, dan `custom` berjalan dengan `allowConfetti: false`.
+5. **Pustaka Musik, Aset Fiktif CC0/Orisinal, & Harmoni `DESIGN.md`**
+   - **Keputusan:** Dua berkas MP3 instrumental orisinal CC0 buatan lokal (`public/music/hangat-senja.mp3` dan `public/music/langkah-manis.mp3`) serta enam ilustrasi SVG orisinal (`public/demo/anniversary-*.svg`, `public/demo/greeting-*.svg`) ditambahkan dan dicatat atribusinya di `docs/ASSETS.md`. `apps-script/src/sheets.ts` menambahkan `seedDefaultMusicTracks()` yang idempoten dan dibundel oleh `build.mjs` (`phase: 4`). `MusicPicker` memakai `<audio preload="none">` untuk pratinjau play/stop klik pengguna. `components/gift/GiftPrimitives.tsx` menyatukan 5 primitif lintas 3 template di bawah 5 preset `TEMPLATES.md` §4 yang terdokumentasi di `DESIGN.md`.
+
+### Ringkasan Verifikasi Lokal, Isolasi GSAP & Code Review Fase 4 (`3954f2c`)
+
+- **Apps Script (`$HOME/.cache/temu_gift-exec/apps-script`):**
+  - `npm run test`: **19 file / 347 tes LULUS**.
+  - `npm run typecheck` (`tsc --noEmit`): **LULUS (0 error)**.
+  - `npm run build` (`node build.mjs`): **LULUS** -> `dist/Code.js` + `dist/appsscript.json`.
+- **Frontend (`$HOME/.cache/temu_gift-exec`):**
+  - `npm run lint` (`eslint`): **LULUS (0 error)**.
+  - `npx tsc --noEmit`: **LULUS (0 error)**.
+  - `npm run test`: **11 file / 110 tes LULUS** (termasuk `anniversary-schema`, `greeting-lite-schema`, `order-schema`, `template-form-adapter`, `template-registry`).
+  - `NEXT_TEST_WASM_DIR="$HOME/.cache/temu_gift-exec/node_modules/@next/swc-wasm-nodejs" npx next build --webpack`: **LULUS (14/14 rute statis)** (`/`, `/_not-found`, `/demo/{birthday-story,anniversary,greeting-lite}`, `/pesan/{birthday-story,anniversary,greeting-lite,sukses}`, `/g`, `/preview`, `/kelola`, `/lacak`).
+- **Bukti Isolasi Chunk GSAP & Sanitasi (`out/`):**
+  - Keempat chunk GSAP/ScrollTrigger yang dihasilkan (`18.13da9d40760a09c0.js` [43.439 B], `422.3828f6defaadf4dc.js` [22.706 B], `911.3f3c12bdca9e18cf.js` [19.438 B], `c15bf2b0.2b185887a6abf7ca.js` [52.272 B]) seluruhnya dimuat secara asinkron/dinamis.
+  - Tidak ada satu pun `<script src=...>` maupun teks inline GSAP pada `out/demo/birthday-story.html`, `out/demo/greeting-lite.html`, `out/pesan/birthday-story.html`, dan `out/pesan/greeting-lite.html` (`loadedGsapChunks=[]`, `inlineGsapMention=false`), dan impor statis `gsap` di kode sumber berjumlah **0**.
+  - Invarian sanitasi: `0` CDN pada kode sumber (`app/`, `components/`, `templates/`, `lib/`), `0` `dangerouslySetInnerHTML`, `0` rahasia (`ADMIN_SECRET`, `HMAC_SECRET`, `TURNSTILE_SECRET`) di `out/`, dan `0` `@next/swc-wasm-nodejs` di `package.json` root (string internal `cdn.jsdelivr.net` di dalam paket npm `browser-image-compression` tidak pernah dipanggil karena `lib/image.ts` menetapkan `useWebWorker: false`).
+- **Code Review Cabang (`5aae807..3954f2c`):**
+  - Whole-branch review: **Approved / Ready to finalize Fase 4** (0 Critical, 0 Important; 7 temuan Minor non-blocking dicatat untuk kebersihan pasca-fase).
+- **Belum Dijalankan:** `clasp push` + pemanggilan `seedDefaultMusicTracks()` di Google Sheet live, serta inspeksi visual browser/ponsel nyata lintas 5 preset × 3 motion style (menunggu konfirmasi pemilik sebelum deploy).
