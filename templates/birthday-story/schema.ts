@@ -1,54 +1,19 @@
 import { z } from "zod";
-import { validateAndNormalizeEmbedUrl } from "@/lib/embed";
+import {
+  MAX_CONTENT_JSON_CHARS,
+  MAX_LETTER_TOTAL_CHARS,
+  createMetaSchema,
+  createPhotosSchema,
+  musicSchema,
+  recipientSchema,
+  senderSchema,
+  trimmedAllowEmptyString,
+  trimmedOptionalString,
+  trimmedRequiredString,
+  withJsonSizeLimit,
+} from "@/templates/shared-schema";
 
-export const MAX_CONTENT_JSON_CHARS = 50_000;
-
-const trimmedRequiredString = (label: string, max: number) =>
-  z
-    .string({ message: `${label} harus berupa teks.` })
-    .trim()
-    .min(1, { message: `${label} tidak boleh kosong.` })
-    .max(max, { message: `${label} maksimal ${max} karakter.` });
-
-const trimmedAllowEmptyString = (label: string, max: number) =>
-  z
-    .string({ message: `${label} harus berupa teks.` })
-    .trim()
-    .max(max, { message: `${label} maksimal ${max} karakter.` });
-
-const trimmedOptionalString = (label: string, max: number) =>
-  trimmedAllowEmptyString(label, max).default("");
-
-const musicSchema = z.discriminatedUnion("mode", [
-  z.object({
-    mode: z.literal("library"),
-    trackId: trimmedRequiredString("ID lagu library (music.trackId)", 60),
-  }),
-  z.object({
-    mode: z.literal("embed"),
-    embedUrl: z
-      .string({ message: "URL embed musik harus berupa teks." })
-      .transform((val, ctx) => {
-        const result = validateAndNormalizeEmbedUrl(val);
-        if (!result.ok) {
-          ctx.addIssue({
-            code: "custom",
-            message: result.error,
-          });
-          return z.NEVER;
-        }
-        return result.embedUrl;
-      }),
-  }),
-  z.object({
-    mode: z.literal("none"),
-  }),
-]);
-
-const photoSchema = z.object({
-  assetId: trimmedRequiredString("assetId foto", 80),
-  caption: trimmedOptionalString("Keterangan foto", 80),
-});
+export { MAX_CONTENT_JSON_CHARS };
 
 const quizQuestionSchema = z
   .object({
@@ -75,31 +40,11 @@ const quizQuestionSchema = z
 
 const rawBirthdayStoryContentSchema = z
   .object({
-    meta: z.object({
-      templateId: z.literal("birthday-story", {
-        message: 'meta.templateId harus bernilai "birthday-story".',
-      }),
-      schemaVersion: z.literal(1, {
-        message: "meta.schemaVersion harus bernilai 1.",
-      }),
-      lang: z.literal("id", {
-        message: 'meta.lang harus bernilai "id".',
-      }),
-    }),
-    recipient: z.object({
-      name: trimmedRequiredString("Nama penerima (recipient.name)", 40),
-      nickname: trimmedOptionalString(
-        "Nama panggilan penerima (recipient.nickname)",
-        30,
-      ),
-    }),
-    sender: z.object({
-      name: trimmedRequiredString("Nama pengirim (sender.name)", 40),
-    }),
+    meta: createMetaSchema("birthday-story"),
+    recipient: recipientSchema,
+    sender: senderSchema,
     music: musicSchema,
-    photos: z
-      .array(photoSchema)
-      .max(12, { message: "Jumlah foto maksimal 12 item." }),
+    photos: createPhotosSchema(12),
     scenes: z.object({
       intro: z.object({
         lines: z
@@ -142,7 +87,7 @@ const rawBirthdayStoryContentSchema = z
                 (sum, paragraph) => sum + paragraph.length,
                 0,
               );
-              if (totalChars > 1500) {
+              if (totalChars > MAX_LETTER_TOTAL_CHARS) {
                 ctx.addIssue({
                   code: "custom",
                   message:
@@ -195,39 +140,10 @@ const rawBirthdayStoryContentSchema = z
           "finale.polaroidPhotoIndex berada di luar jumlah foto yang tersedia.",
       });
     }
-
-    if (JSON.stringify(data).length > MAX_CONTENT_JSON_CHARS) {
-      ctx.addIssue({
-        code: "custom",
-        message:
-          "Ukuran serialisasi konten gift melebihi batas maksimal 50.000 karakter.",
-      });
-    }
   });
 
-export const birthdayStoryContentSchema = z
-  .unknown()
-  .superRefine((raw, ctx) => {
-    try {
-      const serialized = JSON.stringify(raw);
-      if (
-        serialized === undefined ||
-        serialized.length > MAX_CONTENT_JSON_CHARS
-      ) {
-        ctx.addIssue({
-          code: "custom",
-          message:
-            "Ukuran serialisasi konten gift melebihi batas maksimal 50.000 karakter.",
-        });
-      }
-    } catch {
-      ctx.addIssue({
-        code: "custom",
-        message:
-          "Konten gift tidak dapat diserialisasi menjadi JSON yang valid.",
-      });
-    }
-  })
-  .pipe(rawBirthdayStoryContentSchema);
+export const birthdayStoryContentSchema = withJsonSizeLimit(
+  rawBirthdayStoryContentSchema,
+);
 
 export type BirthdayStoryContent = z.infer<typeof birthdayStoryContentSchema>;

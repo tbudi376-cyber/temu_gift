@@ -3,6 +3,7 @@ import {
   buildAdminConfirmWhatsappUrl,
   buildSaveToWhatsappUrl,
   buyerContactSchema,
+  createOrderSubmitSchema,
   customSlugSchema,
   formatRupiah,
   hasFormulaTriggerPrefix,
@@ -11,7 +12,9 @@ import {
   orderSubmitSchema,
   themeConfigSchema,
 } from "@/lib/order-schema";
+import { anniversaryContentSchema } from "@/templates/anniversary/schema";
 import { birthdayStoryDemoContent } from "@/templates/birthday-story/demo";
+import { greetingLiteContentSchema } from "@/templates/greeting-lite/schema";
 
 describe("normalizeWhatsappNumber", () => {
   it("menormalkan awalan 0, +62, dan 62 dengan pemisah umum menjadi format 62...", () => {
@@ -361,6 +364,107 @@ describe("Formula Injection Prevention (Zod Layer 1)", () => {
     ).toBe(false);
     expect(
       orderSubmitSchema.safeParse({ ...base, passwordHint: "@admin" }).success,
+    ).toBe(false);
+  });
+});
+
+describe("createOrderSubmitSchema (multi-template)", () => {
+  it("memvalidasi payload submit untuk template anniversary", () => {
+    const anniversarySubmitSchema = createOrderSubmitSchema(
+      anniversaryContentSchema,
+    );
+    const res = anniversarySubmitSchema.safeParse({
+      buyerName: "  Raka Pratama  ",
+      buyerWhatsapp: "0812-3456-7890",
+      content: {
+        meta: { templateId: "anniversary", schemaVersion: 1, lang: "id" },
+        recipient: { name: "Nadia", nickname: "Nad" },
+        sender: { name: "Raka" },
+        music: { mode: "none" },
+        photos: [],
+        scenes: {
+          loading: { text: "Membuka kenangan..." },
+          hook: { text: "Untukmu", nickname: "Nad" },
+          hero: { title: "Dua Tahun", subtitle: "Bersama", cta: "Mulai" },
+          timeline: {
+            items: [
+              { date: "2024", title: "Awal", text: "Bertemu", photoIndex: null },
+              { date: "2025", title: "Tumbuh", text: "Menetap", photoIndex: null },
+              { date: "2026", title: "Kini", text: "Selalu", photoIndex: null },
+            ],
+          },
+          gallery: { enabled: false, captionsFromPhotos: true },
+          letter: { enabled: false, text: "" },
+          interactive: {
+            enabled: false,
+            question: "",
+            yesLabel: "",
+            noLabel: "",
+            afterYes: "",
+          },
+          closing: { headline: "Selamanya", date: "", message: "" },
+        },
+      },
+      theme: { presetId: "rose", motion: "calm" },
+      customSlug: "",
+      password: "",
+      passwordHint: "",
+      acceptedTerms: true,
+    });
+    expect(res.success).toBe(true);
+    if (res.success) {
+      expect(res.data.buyerName).toBe("Raka Pratama");
+      expect(res.data.buyerWhatsapp).toBe("6281234567890");
+    }
+
+    expect(
+      anniversarySubmitSchema.safeParse({
+        buyerName: "Raka",
+        buyerWhatsapp: "081234567890",
+        content: birthdayStoryDemoContent,
+        theme: { presetId: "rose", motion: "calm" },
+        acceptedTerms: true,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("memvalidasi payload submit untuk template greeting-lite", () => {
+    const greetingSubmitSchema = createOrderSubmitSchema(
+      greetingLiteContentSchema,
+    );
+    const res = greetingSubmitSchema.safeParse({
+      buyerName: "Dimas",
+      buyerWhatsapp: "+62 812-3456-7890",
+      content: {
+        meta: { templateId: "greeting-lite", schemaVersion: 1, lang: "id" },
+        recipient: { name: "Laras", nickname: "" },
+        sender: { name: "Dimas" },
+        music: { mode: "none" },
+        photos: [],
+        scenes: {
+          occasion: "semangat",
+          cover: { title: "" },
+          message: { text: "Semangat terus untuk minggu ini!" },
+          photos: { enabled: false },
+          closing: { text: "", signature: "Dimas" },
+        },
+      },
+      theme: { presetId: "sage", motion: "calm" },
+      acceptedTerms: true,
+    });
+    expect(res.success).toBe(true);
+    if (res.success) {
+      expect(res.data.content.scenes.cover.title).toBe("Tetap Semangat!");
+    }
+
+    expect(
+      greetingSubmitSchema.safeParse({
+        buyerName: "Dimas",
+        buyerWhatsapp: "081234567890",
+        content: birthdayStoryDemoContent,
+        theme: { presetId: "sage", motion: "calm" },
+        acceptedTerms: true,
+      }).success,
     ).toBe(false);
   });
 });

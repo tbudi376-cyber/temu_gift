@@ -3106,6 +3106,15 @@ export function DynamicForm({
         );
       }
 
+      // Field khusus template baru (diimplementasikan penuh di Task 7)
+      case "timeline_editor":
+      case "gallery_toggle":
+      case "letter_text_editor":
+      case "interactive_editor":
+      case "occasion_picker":
+      case "photos_toggle":
+        return null;
+
       default: {
         const exhaustiveCheck: never = field.type;
         return exhaustiveCheck;

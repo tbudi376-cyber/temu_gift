@@ -1,10 +1,19 @@
 import type { ComponentType } from "react";
 import type { z } from "zod";
-import type { ResolvedTheme } from "@/lib/themes";
+import type { PublicMusicTrack } from "@/lib/api/types";
+import type { GiftThemeConfig, ResolvedTheme } from "@/lib/themes";
 
 export const TEMPLATE_IDS = ["birthday-story"] as const;
 
 export type TemplateId = (typeof TEMPLATE_IDS)[number];
+
+export const ALL_TEMPLATE_IDS = [
+  "birthday-story",
+  "anniversary",
+  "greeting-lite",
+] as const;
+
+export type AllTemplateId = (typeof ALL_TEMPLATE_IDS)[number];
 
 export const FORM_FIELD_TYPES = [
   "text",
@@ -12,6 +21,12 @@ export const FORM_FIELD_TYPES = [
   "intro_lines",
   "quiz_editor",
   "letter_editor",
+  "timeline_editor",
+  "gallery_toggle",
+  "letter_text_editor",
+  "interactive_editor",
+  "occasion_picker",
+  "photos_toggle",
   "photo_gallery",
   "theme_picker",
   "music_picker",
@@ -51,6 +66,14 @@ export interface SceneProps<TContent = Record<string, unknown>> {
   onRestart?: () => void;
 }
 
+export interface ScrollExperienceProps<TContent = Record<string, unknown>> {
+  content: TContent;
+  theme: ResolvedTheme;
+  photoUrls: Record<string, string>;
+  onFirstSceneStart?: () => void;
+  onRestart?: () => void;
+}
+
 export interface SceneDefinition<TContent = Record<string, unknown>> {
   id: string;
   label: string;
@@ -70,4 +93,8 @@ export interface TemplateDefinition<TContent = Record<string, unknown>> {
   createEmptyContent: () => TContent;
   demoContent: TContent;
   demoPhotoUrls: Record<string, string>;
+  presentation?: "steps" | "scroll";
+  scrollComponent?: ComponentType<ScrollExperienceProps<TContent>>;
+  defaultTheme?: GiftThemeConfig;
+  demoMusicTrack?: PublicMusicTrack | null;
 }

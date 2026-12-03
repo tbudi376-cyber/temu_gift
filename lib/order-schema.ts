@@ -209,19 +209,27 @@ export const themeConfigSchema = z.object(
   { message: "Konfigurasi tema harus berupa objek." },
 );
 
-export const orderSubmitSchema = z.object({
-  buyerName: buyerNameSchema,
-  buyerWhatsapp: buyerWhatsappSchema,
-  content: birthdayStoryContentSchema,
-  theme: themeConfigSchema,
-  customSlug: customSlugSchema,
-  password: orderPasswordValueSchema,
-  passwordHint: orderPasswordHintSchema,
-  acceptedTerms: z.literal(true, {
-    message:
-      "Anda wajib menyetujui Syarat Layanan dan Kebijakan Privasi sebelum mengirim order.",
-  }),
-});
+export function createOrderSubmitSchema<T>(
+  contentSchema: z.ZodType<T, unknown>,
+) {
+  return z.object({
+    buyerName: buyerNameSchema,
+    buyerWhatsapp: buyerWhatsappSchema,
+    content: contentSchema,
+    theme: themeConfigSchema,
+    customSlug: customSlugSchema,
+    password: orderPasswordValueSchema,
+    passwordHint: orderPasswordHintSchema,
+    acceptedTerms: z.literal(true, {
+      message:
+        "Anda wajib menyetujui Syarat Layanan dan Kebijakan Privasi sebelum mengirim order.",
+    }),
+  });
+}
+
+export const orderSubmitSchema = createOrderSubmitSchema(
+  birthdayStoryContentSchema,
+);
 
 export type OrderSubmitInput = z.infer<typeof orderSubmitSchema>;
 
