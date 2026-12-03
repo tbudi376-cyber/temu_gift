@@ -21,15 +21,15 @@ import { ReportDialog } from "@/components/gift/ReportDialog";
 import { SceneRunner } from "@/components/gift/SceneRunner";
 import { ThemeProvider } from "@/components/gift/ThemeProvider";
 import {
+  UnlockScene,
+  type UnlockSubmitResult,
+} from "@/components/gift/UnlockScene";
+import {
   giftApi,
   type ApiErrorCode,
   type GetGiftResult,
 } from "@/lib/api";
 import { getTemplate } from "@/templates";
-import {
-  UnlockScene,
-  type UnlockSubmitResult,
-} from "@/templates/birthday-story/scenes/UnlockScene";
 
 const UNLOCK_STORAGE_PREFIX = "twg_unlock_";
 const VIEW_DEDUP_PREFIX = "twg_view_";

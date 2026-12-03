@@ -13,6 +13,10 @@ import { MusicPlayer } from "@/components/gift/MusicPlayer";
 import { SceneRunner } from "@/components/gift/SceneRunner";
 import { ThemeProvider } from "@/components/gift/ThemeProvider";
 import {
+  UnlockScene,
+  type UnlockSubmitResult,
+} from "@/components/gift/UnlockScene";
+import {
   MOTION_CONFIGS,
   MOTION_STYLES,
   THEME_PRESET_IDS,
@@ -21,10 +25,6 @@ import {
   type ThemePresetId,
 } from "@/lib/themes";
 import { getTemplate } from "@/templates";
-import {
-  UnlockScene,
-  type UnlockSubmitResult,
-} from "@/templates/birthday-story/scenes/UnlockScene";
 
 const DEMO_PASSWORD = "bintang25";
 const DEMO_PASSWORD_HINT = "Nama benda langit + tanggal jadian fiktif (bintang25)";

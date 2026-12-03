@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useGiftTheme } from "@/components/gift/ThemeProvider";
 import type { TemplateDefinition } from "@/templates/types";
@@ -15,8 +15,9 @@ export interface SceneRunnerProps<TContent = Record<string, unknown>> {
 }
 
 /**
- * Menjalankan rangkaian scene template secara berurutan (tanpa pengurutan ulang),
- * dengan indikator progres aksesibel dan transisi yang menghormati prefers-reduced-motion.
+ * Menjalankan rangkaian pengalaman template dalam mode langkah berurutan (`steps`)
+ * atau mode gulir (`scroll`), dengan indikator progres aksesibel dan transisi
+ * yang menghormati `prefers-reduced-motion`.
  */
 export function SceneRunner<TContent = Record<string, unknown>>({
   template,
@@ -29,13 +30,21 @@ export function SceneRunner<TContent = Record<string, unknown>>({
   const theme = useGiftTheme();
   const shouldReduceMotion = useReducedMotion() ?? false;
   const [currentIndex, setCurrentIndex] = useState(0);
+  const [scrollRestartNonce, setScrollRestartNonce] = useState(0);
   const firstSceneStartedRef = useRef(false);
   const mainRef = useRef<HTMLElement | null>(null);
   const hasInteractedRef = useRef(false);
 
+  const ScrollComponent =
+    template.presentation === "scroll" ? template.scrollComponent : undefined;
+  const isScrollMode = Boolean(ScrollComponent);
+
   const enabledScenes = useMemo(
-    () => template.scenes.filter((scene) => scene.isEnabled(content)),
-    [template.scenes, content],
+    () =>
+      isScrollMode
+        ? []
+        : template.scenes.filter((scene) => scene.isEnabled(content)),
+    [isScrollMode, template.scenes, content],
   );
 
   const totalScenes = enabledScenes.length;
@@ -44,14 +53,24 @@ export function SceneRunner<TContent = Record<string, unknown>>({
   const activeScene = totalScenes > 0 ? enabledScenes[safeIndex] : null;
   const prevSceneIndexRef = useRef(safeIndex);
 
-  useEffect(() => {
-    if (!firstSceneStartedRef.current && totalScenes > 0) {
-      firstSceneStartedRef.current = true;
-      onFirstSceneStart?.();
+  const triggerFirstSceneStart = useCallback(() => {
+    if (firstSceneStartedRef.current) {
+      return;
     }
-  }, [totalScenes, onFirstSceneStart]);
+    firstSceneStartedRef.current = true;
+    onFirstSceneStart?.();
+  }, [onFirstSceneStart]);
 
   useEffect(() => {
+    if (isScrollMode || totalScenes > 0) {
+      triggerFirstSceneStart();
+    }
+  }, [isScrollMode, totalScenes, triggerFirstSceneStart]);
+
+  useEffect(() => {
+    if (isScrollMode) {
+      return;
+    }
     if (!hasInteractedRef.current) {
       prevSceneIndexRef.current = safeIndex;
       return;
@@ -65,7 +84,40 @@ export function SceneRunner<TContent = Record<string, unknown>>({
       behavior: shouldReduceMotion ? "auto" : "smooth",
     });
     mainRef.current?.focus({ preventScroll: true });
-  }, [safeIndex, shouldReduceMotion]);
+  }, [isScrollMode, safeIndex, shouldReduceMotion]);
+
+  const handleScrollRestart = useCallback(() => {
+    if (typeof window !== "undefined") {
+      window.scrollTo({
+        top: 0,
+        behavior: shouldReduceMotion ? "auto" : "smooth",
+      });
+    }
+    setScrollRestartNonce((prev) => prev + 1);
+    onRestart?.();
+  }, [shouldReduceMotion, onRestart]);
+
+  if (ScrollComponent) {
+    return (
+      <div
+        className={[
+          "min-h-[100dvh] w-full pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]",
+          className,
+        ]
+          .filter(Boolean)
+          .join(" ")}
+      >
+        <ScrollComponent
+          key={scrollRestartNonce}
+          content={content}
+          theme={theme}
+          photoUrls={photoUrls}
+          onFirstSceneStart={triggerFirstSceneStart}
+          onRestart={handleScrollRestart}
+        />
+      </div>
+    );
+  }
 
   if (!activeScene) {
     return (

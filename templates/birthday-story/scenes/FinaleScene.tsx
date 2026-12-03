@@ -3,7 +3,11 @@
 import { useEffect, useState } from "react";
 import confetti from "canvas-confetti";
 import { motion, useReducedMotion } from "framer-motion";
-import { Image as ImageIcon, RotateCcw } from "lucide-react";
+import { Image as ImageIcon } from "lucide-react";
+import {
+  GiftBrandFooter,
+  GiftMediaFrame,
+} from "@/components/gift/GiftPrimitives";
 import { useGiftTheme } from "@/components/gift/ThemeProvider";
 import type { BirthdayStoryContent } from "@/templates/birthday-story/schema";
 import type { SceneProps } from "@/templates/types";
@@ -79,7 +83,6 @@ export function FinaleScene({
   const isImageBroken = activePhoto
     ? Boolean(failedAssetIds[activePhoto.assetId])
     : false;
-  const hasDisplayablePhoto = Boolean(rawPhotoUrl) && !isImageBroken;
 
   const trimmedPolaroidCaption = polaroidCaption.trim();
   const trimmedPhotoCaption = activePhoto?.caption.trim() ?? "";
@@ -145,31 +148,16 @@ export function FinaleScene({
             : "shadow-md",
         ].join(" ")}
       >
-        <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg)]">
-          {hasDisplayablePhoto && rawPhotoUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={rawPhotoUrl}
-              alt={photoAlt}
-              onError={() => {
-                if (activePhoto) {
-                  markAssetFailed(activePhoto.assetId);
-                }
-              }}
-              className="aspect-[4/3] w-full object-cover"
-            />
-          ) : (
-            <div className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-2.5 p-6 text-center">
-              <ImageIcon
-                className="h-8 w-8 text-[var(--muted)]"
-                aria-hidden="true"
-              />
-              <p className="text-sm text-[var(--muted)]">
-                Kenangan manis di hari spesialmu.
-              </p>
-            </div>
-          )}
-        </div>
+        <GiftMediaFrame
+          src={isImageBroken ? undefined : rawPhotoUrl}
+          alt={photoAlt}
+          fallbackText="Kenangan manis di hari spesialmu."
+          onError={() => {
+            if (activePhoto) {
+              markAssetFailed(activePhoto.assetId);
+            }
+          }}
+        />
 
         {displayCaption ? (
           <figcaption className="mt-4 break-words px-2 font-script text-xl leading-snug text-[var(--text)] sm:text-2xl">
@@ -225,22 +213,7 @@ export function FinaleScene({
         </nav>
       ) : null}
 
-      {onRestart ? (
-        <div className="mt-8 w-full sm:w-auto">
-          <button
-            type="button"
-            onClick={onRestart}
-            className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-5 py-3 text-base font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] sm:w-auto"
-          >
-            <RotateCcw className="h-4 w-4" aria-hidden="true" />
-            <span>Putar ulang cerita</span>
-          </button>
-        </div>
-      ) : null}
-
-      <footer className="mt-10">
-        <p className="text-xs text-[var(--muted)]">Dibuat dengan Temu Waktu</p>
-      </footer>
+      <GiftBrandFooter onRestart={onRestart} />
     </section>
   );
 }
