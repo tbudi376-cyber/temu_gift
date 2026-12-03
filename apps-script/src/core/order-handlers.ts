@@ -7,9 +7,9 @@ import {
 } from "./codes";
 import { type ApiResponse, errorResponse, okResponse } from "./envelope";
 import {
-  type BirthdayStoryGiftContent,
+  type AnyGiftContent,
   type GiftThemeConfig,
-  validateBirthdayStoryContent,
+  validateGiftContent,
   validateThemeConfig,
 } from "./gift-validation";
 import {
@@ -36,12 +36,12 @@ import {
   validateUploadedImage,
 } from "./media";
 import {
-  createDefaultBirthdayStoryDraftContent,
+  createDefaultDraftContent,
   isOrderableTemplateId,
   type OrderableTemplateId,
-  validateBirthdayStoryDraftContent,
   validateBuyerName,
   validateBuyerWhatsapp,
+  validateDraftContent,
   validateOrderPasswordInput,
 } from "./order-validation";
 import {
@@ -353,11 +353,30 @@ function toPublicAssetInfo(asset: AssetFullRecord): PublicAssetInfo {
   };
 }
 
+const SCENE_OBJECT_KEYS: Record<OrderableTemplateId, readonly string[]> = {
+  "birthday-story": ["intro", "quiz", "letter", "finale"],
+  anniversary: [
+    "loading",
+    "hook",
+    "hero",
+    "timeline",
+    "gallery",
+    "letter",
+    "interactive",
+    "closing",
+  ],
+  "greeting-lite": ["cover", "message", "photos", "closing"],
+};
+
 function parseStoredContent(
   rawContentJson: string,
+  templateId: string,
 ): Record<string, unknown> | null {
   if (typeof rawContentJson !== "string" || rawContentJson.trim().length === 0) {
-    return createDefaultBirthdayStoryDraftContent() as unknown as Record<
+    const fallbackId: OrderableTemplateId = isOrderableTemplateId(templateId)
+      ? templateId
+      : "birthday-story";
+    return createDefaultDraftContent(fallbackId) as unknown as Record<
       string,
       unknown
     >;
@@ -371,7 +390,8 @@ function parseStoredContent(
   return isPlainObject(parsed) ? parsed : null;
 }
 
-function mergeBirthdayStoryContent(
+function mergeTemplateContent(
+  templateId: string,
   existing: Record<string, unknown>,
   incoming: unknown,
 ): { ok: true; value: Record<string, unknown> } | { ok: false; error: string } {
@@ -395,7 +415,10 @@ function mergeBirthdayStoryContent(
       ...existing.scenes,
       ...incoming.scenes,
     };
-    for (const key of ["intro", "quiz", "letter", "finale"] as const) {
+    const sceneKeys = isOrderableTemplateId(templateId)
+      ? SCENE_OBJECT_KEYS[templateId]
+      : [];
+    for (const key of sceneKeys) {
       if (
         isPlainObject(existing.scenes[key]) &&
         isPlainObject(incoming.scenes[key])
@@ -629,7 +652,7 @@ function isSlugTakenByAnotherOrder(
 }
 
 function validateActiveLibraryMusicTrack(
-  content: BirthdayStoryGiftContent,
+  content: AnyGiftContent,
   repo: OrderRepository,
   requireTrackIdWhenLibrary: boolean,
 ): string | null {
@@ -810,7 +833,7 @@ type OrderDraftOrSubmitValidation =
       buyerName: string;
       buyerWhatsapp: string;
       theme: GiftThemeConfig;
-      content: BirthdayStoryGiftContent;
+      content: AnyGiftContent;
       customSlug: string;
       passwordHash: string;
       passwordSalt: string;
@@ -864,7 +887,7 @@ function validateAndMergeOrderPayload(input: {
     theme = parseThemeSafely(gift.themeJson);
   }
 
-  const storedContent = parseStoredContent(gift.contentJson);
+  const storedContent = parseStoredContent(gift.contentJson, order.templateId);
   if (storedContent === null) {
     return {
       ok: false,
@@ -872,7 +895,8 @@ function validateAndMergeOrderPayload(input: {
     };
   }
 
-  const mergedContentRes = mergeBirthdayStoryContent(
+  const mergedContentRes = mergeTemplateContent(
+    order.templateId,
     storedContent,
     body.content,
   );
@@ -891,8 +915,10 @@ function validateAndMergeOrderPayload(input: {
   );
 
   const contentRes = strict
-    ? validateBirthdayStoryContent(mergedContentRes.value, { allowedAssetIds })
-    : validateBirthdayStoryDraftContent(mergedContentRes.value, {
+    ? validateGiftContent(order.templateId, mergedContentRes.value, {
+        allowedAssetIds,
+      })
+    : validateDraftContent(order.templateId, mergedContentRes.value, {
         allowedAssetIds,
       });
 
@@ -1069,7 +1095,7 @@ export function handleCreateOrder(
     publicId: "",
     orderCode,
     customSlug: "",
-    contentJson: JSON.stringify(createDefaultBirthdayStoryDraftContent()),
+    contentJson: JSON.stringify(createDefaultDraftContent(templateId)),
     themeJson: JSON.stringify(DEFAULT_THEME),
     passwordHash: "",
     passwordSalt: "",
@@ -1117,7 +1143,7 @@ export function handleGetOrder(
     return passwordState.response;
   }
 
-  const content = parseStoredContent(gift.contentJson);
+  const content = parseStoredContent(gift.contentJson, order.templateId);
   if (content === null) {
     return errorResponse("INTERNAL", "Data konten gift tidak valid.");
   }
@@ -1559,25 +1585,65 @@ export function handleDeletePhoto(
 
   const gift = deps.repo.findGiftByOrderCode(order.orderCode);
   if (gift) {
-    const content = parseStoredContent(gift.contentJson);
+    const content = parseStoredContent(gift.contentJson, order.templateId);
     if (content && Array.isArray(content.photos)) {
+      const deletedIdx = content.photos.findIndex(
+        (item) => isPlainObject(item) && item.assetId === asset.assetId,
+      );
       const nextPhotos = content.photos.filter(
         (item) => !isPlainObject(item) || item.assetId !== asset.assetId,
       );
       let changed = nextPhotos.length !== content.photos.length;
       content.photos = nextPhotos;
 
-      if (isPlainObject(content.scenes) && isPlainObject(content.scenes.finale)) {
-        const currentIdx = content.scenes.finale.polaroidPhotoIndex;
+      if (isPlainObject(content.scenes)) {
+        if (isPlainObject(content.scenes.finale)) {
+          const currentPolaroid = content.scenes.finale.polaroidPhotoIndex;
+          if (typeof currentPolaroid === "number") {
+            let nextPolaroid = currentPolaroid;
+            if (
+              nextPhotos.length === 0 ||
+              (deletedIdx !== -1 && deletedIdx === currentPolaroid)
+            ) {
+              nextPolaroid = 0;
+            } else if (deletedIdx !== -1 && deletedIdx < currentPolaroid) {
+              nextPolaroid = currentPolaroid - 1;
+            }
+            if (nextPolaroid < 0 || nextPolaroid >= nextPhotos.length) {
+              nextPolaroid = 0;
+            }
+            if (nextPolaroid !== currentPolaroid) {
+              content.scenes.finale.polaroidPhotoIndex = nextPolaroid;
+              changed = true;
+            }
+          }
+        }
+
         if (
-          typeof currentIdx === "number" &&
-          (nextPhotos.length === 0 ||
-            currentIdx < 0 ||
-            currentIdx >= nextPhotos.length)
+          isPlainObject(content.scenes.timeline) &&
+          Array.isArray(content.scenes.timeline.items)
         ) {
-          if (currentIdx !== 0) {
-            content.scenes.finale.polaroidPhotoIndex = 0;
-            changed = true;
+          for (const item of content.scenes.timeline.items) {
+            if (!isPlainObject(item) || typeof item.photoIndex !== "number") {
+              continue;
+            }
+            const currentIdx = item.photoIndex;
+            let nextIdx: number | null = currentIdx;
+            if (deletedIdx !== -1 && currentIdx === deletedIdx) {
+              nextIdx = null;
+            } else if (deletedIdx !== -1 && currentIdx > deletedIdx) {
+              nextIdx = currentIdx - 1;
+            }
+            if (
+              nextIdx !== null &&
+              (nextIdx < 0 || nextIdx >= nextPhotos.length)
+            ) {
+              nextIdx = null;
+            }
+            if (nextIdx !== currentIdx) {
+              item.photoIndex = nextIdx;
+              changed = true;
+            }
           }
         }
       }
@@ -1664,7 +1730,7 @@ export function handleUploadPaymentProof(
     return errorResponse("INVALID_INPUT", themeRes.errors[0]);
   }
 
-  const parsedContent = parseStoredContent(gift.contentJson);
+  const parsedContent = parseStoredContent(gift.contentJson, order.templateId);
   if (parsedContent === null) {
     return errorResponse("INVALID_INPUT", "Data konten gift belum lengkap atau rusak.");
   }
@@ -1675,7 +1741,7 @@ export function handleUploadPaymentProof(
       .filter((a) => a.orderCode === order.orderCode && a.kind === "photo")
       .map((a) => a.assetId),
   );
-  const contentRes = validateBirthdayStoryContent(parsedContent, {
+  const contentRes = validateGiftContent(order.templateId, parsedContent, {
     allowedAssetIds,
   });
   if (!contentRes.ok) {
@@ -1846,7 +1912,7 @@ export function handleGetPreview(
     return errorResponse("NOT_FOUND", "Data gift untuk order ini tidak ditemukan.");
   }
 
-  const content = parseStoredContent(gift.contentJson);
+  const content = parseStoredContent(gift.contentJson, order.templateId);
   if (content === null) {
     return errorResponse("INTERNAL", "Data konten gift tidak valid.");
   }

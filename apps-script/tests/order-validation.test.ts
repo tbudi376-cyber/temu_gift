@@ -1,28 +1,39 @@
 import { describe, expect, it } from "vitest";
 import { MAX_CONTENT_JSON_CHARS } from "../src/core/gift-validation";
 import {
+  createDefaultAnniversaryDraftContent,
   createDefaultBirthdayStoryDraftContent,
+  createDefaultDraftContent,
+  createDefaultGreetingLiteDraftContent,
   hasFormulaTriggerPrefix,
   isOrderableTemplateId,
   normalizeWhatsappNumber,
   ORDERABLE_TEMPLATE_IDS,
+  validateAnniversaryDraftContent,
   validateBirthdayStoryDraftContent,
   validateBuyerName,
   validateBuyerWhatsapp,
+  validateDraftContent,
+  validateGreetingLiteDraftContent,
   validateOrderPasswordInput,
 } from "../src/core/order-validation";
 
 describe("ORDERABLE_TEMPLATE_IDS & isOrderableTemplateId", () => {
-  it("hanya mengizinkan birthday-story pada Fase 2", () => {
-    expect(ORDERABLE_TEMPLATE_IDS).toEqual(["birthday-story"]);
-    expect(isOrderableTemplateId("birthday-story")).toBe(true);
-  });
-
-  it("menolak rute non-template dan template yang belum aktif pada Fase 2", () => {
-    const rejectedValues: unknown[] = [
-      "sukses",
+  it("mengizinkan birthday-story, anniversary, dan greeting-lite", () => {
+    expect(ORDERABLE_TEMPLATE_IDS).toEqual([
+      "birthday-story",
       "anniversary",
       "greeting-lite",
+    ]);
+    expect(isOrderableTemplateId("birthday-story")).toBe(true);
+    expect(isOrderableTemplateId("anniversary")).toBe(true);
+    expect(isOrderableTemplateId("greeting-lite")).toBe(true);
+  });
+
+  it("menolak rute non-template dan templateId yang tidak dikenal", () => {
+    const rejectedValues: unknown[] = [
+      "sukses",
+      "unknown",
       "",
       "BIRTHDAY-STORY",
       "birthday-story ",
@@ -368,5 +379,128 @@ describe("createDefaultBirthdayStoryDraftContent & validateBirthdayStoryDraftCon
         "Ukuran serialisasi konten gift melebihi batas maksimal 50.000 karakter.",
       ]);
     }
+  });
+});
+
+describe("createDefaultDraftContent & validasi draf multi-template", () => {
+  it("membuat draf awal valid untuk birthday-story, anniversary, dan greeting-lite", () => {
+    for (const templateId of ORDERABLE_TEMPLATE_IDS) {
+      const initial = createDefaultDraftContent(templateId);
+      const res = validateDraftContent(templateId, initial);
+      expect(res.ok).toBe(true);
+      if (res.ok) {
+        expect(res.value.meta.templateId).toBe(templateId);
+      }
+    }
+
+    expect(createDefaultAnniversaryDraftContent().meta.templateId).toBe("anniversary");
+    expect(createDefaultGreetingLiteDraftContent().meta.templateId).toBe("greeting-lite");
+    expect(validateDraftContent("unknown", {}).ok).toBe(false);
+  });
+
+  it("validateAnniversaryDraftContent mengizinkan teks kosong & 0..8 timeline item, namun menolak batas max & photoIndex invalid", () => {
+    const base = createDefaultAnniversaryDraftContent();
+    expect(validateAnniversaryDraftContent(base).ok).toBe(true);
+
+    const partial = {
+      ...base,
+      scenes: {
+        ...base.scenes,
+        letter: { enabled: true, text: "" },
+        interactive: {
+          enabled: true,
+          question: "",
+          yesLabel: "",
+          noLabel: "",
+          afterYes: "",
+        },
+        timeline: {
+          items: [{ date: "", title: "", text: "", photoIndex: null }],
+        },
+      },
+    };
+    expect(validateAnniversaryDraftContent(partial).ok).toBe(true);
+
+    const tooManyPhotos = {
+      ...base,
+      photos: Array.from({ length: 13 }, (_, i) => ({
+        assetId: `ast_${i}`,
+        caption: "",
+      })),
+    };
+    expect(validateAnniversaryDraftContent(tooManyPhotos).ok).toBe(false);
+
+    const tooManyTimeline = {
+      ...base,
+      scenes: {
+        ...base.scenes,
+        timeline: {
+          items: Array.from({ length: 9 }, () => ({
+            date: "",
+            title: "",
+            text: "",
+            photoIndex: null,
+          })),
+        },
+      },
+    };
+    expect(validateAnniversaryDraftContent(tooManyTimeline).ok).toBe(false);
+
+    const badPhotoIndex = {
+      ...base,
+      photos: [{ assetId: "ast_1", caption: "" }],
+      scenes: {
+        ...base.scenes,
+        timeline: {
+          items: [{ date: "", title: "Momen", text: "Teks", photoIndex: 1 }],
+        },
+      },
+    };
+    expect(validateAnniversaryDraftContent(badPhotoIndex).ok).toBe(false);
+
+    const longLetter = {
+      ...base,
+      scenes: {
+        ...base.scenes,
+        letter: { enabled: true, text: "a".repeat(1501) },
+      },
+    };
+    expect(validateAnniversaryDraftContent(longLetter).ok).toBe(false);
+  });
+
+  it("validateGreetingLiteDraftContent mengizinkan teks kosong, tapi menolak > 4 foto dan message.text > 900", () => {
+    const base = createDefaultGreetingLiteDraftContent();
+    expect(validateGreetingLiteDraftContent(base).ok).toBe(true);
+
+    const fourPhotos = {
+      ...base,
+      photos: Array.from({ length: 4 }, (_, i) => ({
+        assetId: `ast_${i}`,
+        caption: "",
+      })),
+    };
+    expect(
+      validateGreetingLiteDraftContent(fourPhotos, {
+        allowedAssetIds: new Set(["ast_0", "ast_1", "ast_2", "ast_3"]),
+      }).ok,
+    ).toBe(true);
+
+    const fivePhotos = {
+      ...base,
+      photos: Array.from({ length: 5 }, (_, i) => ({
+        assetId: `ast_${i}`,
+        caption: "",
+      })),
+    };
+    expect(validateGreetingLiteDraftContent(fivePhotos).ok).toBe(false);
+
+    const longMessage = {
+      ...base,
+      scenes: {
+        ...base.scenes,
+        message: { text: "m".repeat(901) },
+      },
+    };
+    expect(validateGreetingLiteDraftContent(longMessage).ok).toBe(false);
   });
 });

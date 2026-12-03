@@ -1041,4 +1041,30 @@ describe("createTestOrder", () => {
 
     expect(createTestOrder(deps, { templateId: "unknown-tpl" }).ok).toBe(false);
   });
+
+  it("membuat order uji dengan contentJson default sesuai templateId untuk anniversary dan greeting-lite", () => {
+    const { repo, deps } = createFixture();
+
+    const annivRes = createTestOrder(deps, { templateId: "anniversary" });
+    expect(annivRes.ok).toBe(true);
+    if (annivRes.ok) {
+      expect(annivRes.data.templateId).toBe("anniversary");
+      const annivGift = repo.findGiftByOrderCode(annivRes.data.orderCode)!;
+      const annivContent = JSON.parse(annivGift.contentJson);
+      expect(annivContent.meta.templateId).toBe("anniversary");
+      expect(annivContent.scenes.timeline.items).toEqual([]);
+      expect(annivContent.scenes.interactive.enabled).toBe(false);
+    }
+
+    const greetRes = createTestOrder(deps, { templateId: "greeting-lite" });
+    expect(greetRes.ok).toBe(true);
+    if (greetRes.ok) {
+      expect(greetRes.data.templateId).toBe("greeting-lite");
+      const greetGift = repo.findGiftByOrderCode(greetRes.data.orderCode)!;
+      const greetContent = JSON.parse(greetGift.contentJson);
+      expect(greetContent.meta.templateId).toBe("greeting-lite");
+      expect(greetContent.scenes.occasion).toBe("ulang_tahun");
+      expect(greetContent.scenes.photos.enabled).toBe(false);
+    }
+  });
 });

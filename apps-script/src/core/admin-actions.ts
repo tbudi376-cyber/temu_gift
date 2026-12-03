@@ -17,7 +17,7 @@ import {
 } from "./handlers";
 import { type OrderDriveStore, type OrderRepository } from "./order-handlers";
 import {
-  createDefaultBirthdayStoryDraftContent,
+  createDefaultDraftContent,
   hasFormulaTriggerPrefix,
   isOrderableTemplateId,
   type OrderableTemplateId,
@@ -1020,7 +1020,7 @@ export function createTestOrder(
     publicId: "",
     orderCode,
     customSlug: "",
-    contentJson: JSON.stringify(createDefaultBirthdayStoryDraftContent()),
+    contentJson: JSON.stringify(createDefaultDraftContent(rawTemplateId)),
     themeJson: JSON.stringify(DEFAULT_THEME),
     passwordHash: "",
     passwordSalt: "",

@@ -596,10 +596,10 @@ describe("handleCreateOrder", () => {
     expect(okRes.ok).toBe(true);
   });
 
-  it("menolak templateId yang tidak dapat dipesan (sukses, anniversary, greeting-lite, kosong)", () => {
+  it("menolak templateId yang tidak dapat dipesan (sukses, unknown, kosong)", () => {
     const fixture = makeOrderFixture();
 
-    for (const badId of ["sukses", "anniversary", "greeting-lite", "", 123]) {
+    for (const badId of ["sukses", "unknown", "", 123]) {
       const res = handleCreateOrder({ templateId: badId }, fixture.deps);
       expect(res.ok).toBe(false);
       if (!res.ok) {
@@ -1372,6 +1372,66 @@ describe("handleUploadPhoto & handleDeletePhoto", () => {
     expect(updatedContent.photos).toHaveLength(1);
     expect(updatedContent.photos[0].assetId).toBe(p1.data.asset.assetId);
     expect(updatedContent.scenes.finale.polaroidPhotoIndex).toBe(0);
+  });
+
+  it("deletePhoto pada birthday-story menggeser polaroidPhotoIndex ketika foto sebelum indeks polaroid dihapus", () => {
+    const fixture = makeOrderFixture();
+    const order = createOrderForTest(fixture);
+
+    const ids: string[] = [];
+    for (let i = 0; i < 3; i += 1) {
+      const up = handleUploadPhoto(
+        {
+          orderCode: order.orderCode,
+          token: order.manageToken,
+          filename: `b-${i}.jpg`,
+          mime: "image/jpeg",
+          dataBase64: VALID_JPEG_BASE64,
+        },
+        fixture.deps,
+      );
+      if (!up.ok) throw new Error("Upload gagal");
+      ids.push(up.data.asset.assetId);
+    }
+
+    handleSaveOrder(
+      {
+        orderCode: order.orderCode,
+        token: order.manageToken,
+        content: makeCompleteContent({
+          photos: ids.map((assetId, i) => ({ assetId, caption: `F${i}` })),
+          scenes: {
+            intro: { lines: ["Hai"] },
+            quiz: { enabled: false, questions: [] },
+            letter: { enabled: false, paragraphs: [], signature: "" },
+            finale: {
+              headline: "Selesai",
+              polaroidPhotoIndex: 2,
+              polaroidCaption: "Polaroid",
+            },
+          },
+        }),
+      },
+      fixture.deps,
+    );
+
+    const delFirst = handleDeletePhoto(
+      {
+        orderCode: order.orderCode,
+        token: order.manageToken,
+        assetId: ids[0],
+      },
+      fixture.deps,
+    );
+    expect(delFirst.ok).toBe(true);
+
+    const updatedGift = fixture.gifts.find((g) => g.orderCode === order.orderCode)!;
+    const updatedContent = JSON.parse(updatedGift.contentJson);
+    expect(updatedContent.photos.map((p: { assetId: string }) => p.assetId)).toEqual([
+      ids[1],
+      ids[2],
+    ]);
+    expect(updatedContent.scenes.finale.polaroidPhotoIndex).toBe(1);
   });
 });
 
@@ -2723,5 +2783,316 @@ describe("Admin Signature (?a=) & adminPreviewLink (Task 2 Fase 3)", () => {
       ok: true,
       data: { available: true, slug: "slug-milik-dina" },
     });
+  });
+});
+
+function makeCompleteAnniversaryContent(overrides?: Record<string, unknown>) {
+  return {
+    meta: { templateId: "anniversary", schemaVersion: 1, lang: "id" },
+    recipient: { name: "Nadia", nickname: "Nad" },
+    sender: { name: "Raka" },
+    music: { mode: "library", trackId: "trk_pagi_hangat" },
+    photos: [],
+    scenes: {
+      loading: { text: "Menyiapkan kisah kita..." },
+      hook: { text: "Ada cerita singkat untukmu", nickname: "Nad" },
+      hero: {
+        title: "Dua Tahun Bersama",
+        subtitle: "Setiap langkah terasa hangat.",
+        cta: "Mulai",
+      },
+      timeline: {
+        items: [
+          { date: "Jan 2024", title: "Awal", text: "Kopi pertama.", photoIndex: null },
+          { date: "Jun 2024", title: "Liburan", text: "Jalan ke bukit.", photoIndex: null },
+          { date: "Jan 2025", title: "Rayakan", text: "Makan malam.", photoIndex: null },
+        ],
+      },
+      gallery: { enabled: false, captionsFromPhotos: true },
+      letter: { enabled: true, text: "Terima kasih untuk semuanya." },
+      interactive: {
+        enabled: true,
+        question: "Jalan sore lagi minggu ini?",
+        yesLabel: "Ayo!",
+        noLabel: "Sibuk",
+        afterYes: "Sampai ketemu jam empat!",
+      },
+      closing: {
+        headline: "Selalu Bersama",
+        date: "14 Oktober 2026",
+        message: "Untuk hari-hari baik ke depan.",
+      },
+    },
+    ...overrides,
+  };
+}
+
+function makeCompleteGreetingLiteContent(overrides?: Record<string, unknown>) {
+  return {
+    meta: { templateId: "greeting-lite", schemaVersion: 1, lang: "id" },
+    recipient: { name: "Laras", nickname: "Las" },
+    sender: { name: "Dimas" },
+    music: { mode: "none" },
+    photos: [],
+    scenes: {
+      occasion: "terima_kasih",
+      cover: { title: "" },
+      message: { text: "Terima kasih atas bantuanmu minggu ini." },
+      photos: { enabled: false },
+      closing: { text: "Sukses selalu!", signature: "Dimas" },
+    },
+    ...overrides,
+  };
+}
+
+describe("Dukungan Multi-Template (anniversary & greeting-lite)", () => {
+  it("handleCreateOrder membuat draf awal sesuai template untuk anniversary dan greeting-lite", () => {
+    const fixture = makeOrderFixture();
+
+    const anniv = handleCreateOrder({ templateId: "anniversary" }, fixture.deps);
+    expect(anniv.ok).toBe(true);
+    if (anniv.ok) {
+      expect(anniv.data.templateId).toBe("anniversary");
+      const savedGift = fixture.gifts.find((g) => g.orderCode === anniv.data.orderCode)!;
+      const content = JSON.parse(savedGift.contentJson);
+      expect(content.meta.templateId).toBe("anniversary");
+      expect(content.scenes.timeline.items).toEqual([]);
+    }
+
+    const greet = handleCreateOrder({ templateId: "greeting-lite" }, fixture.deps);
+    expect(greet.ok).toBe(true);
+    if (greet.ok) {
+      expect(greet.data.templateId).toBe("greeting-lite");
+      const savedGift = fixture.gifts.find((g) => g.orderCode === greet.data.orderCode)!;
+      const content = JSON.parse(savedGift.contentJson);
+      expect(content.meta.templateId).toBe("greeting-lite");
+      expect(content.scenes.occasion).toBe("ulang_tahun");
+    }
+  });
+
+  it("handleSaveOrder, handleSubmitOrder, dan handleUploadPaymentProof penuh untuk anniversary dan greeting-lite", () => {
+    const fixture = makeOrderFixture();
+
+    const anniv = createOrderForTest(fixture, { templateId: "anniversary" });
+    const annivSave = handleSaveOrder(
+      {
+        orderCode: anniv.orderCode,
+        token: anniv.manageToken,
+        buyerName: "Raka",
+        buyerWhatsapp: "081234567890",
+        content: {
+          recipient: { name: "Nadia" },
+          scenes: { hero: { title: "Kisah Kita" } },
+        },
+      },
+      fixture.deps,
+    );
+    expect(annivSave.ok).toBe(true);
+
+    const annivSubmit = handleSubmitOrder(
+      {
+        orderCode: anniv.orderCode,
+        token: anniv.manageToken,
+        acceptedTerms: true,
+        content: makeCompleteAnniversaryContent(),
+      },
+      fixture.deps,
+    );
+    expect(annivSubmit.ok).toBe(true);
+
+    const annivProof = handleUploadPaymentProof(
+      {
+        orderCode: anniv.orderCode,
+        token: anniv.manageToken,
+        filename: "bukti.png",
+        mime: "image/png",
+        dataBase64: VALID_PNG_BASE64,
+      },
+      fixture.deps,
+    );
+    expect(annivProof.ok).toBe(true);
+    if (annivProof.ok) {
+      expect(annivProof.data.status).toBe("in_review");
+    }
+
+    const greet = createOrderForTest(fixture, { templateId: "greeting-lite" });
+    const greetSave = handleSaveOrder(
+      {
+        orderCode: greet.orderCode,
+        token: greet.manageToken,
+        buyerName: "Dimas",
+        buyerWhatsapp: "081234567891",
+        content: {
+          scenes: { occasion: "semangat" },
+        },
+      },
+      fixture.deps,
+    );
+    expect(greetSave.ok).toBe(true);
+
+    const greetSubmit = handleSubmitOrder(
+      {
+        orderCode: greet.orderCode,
+        token: greet.manageToken,
+        acceptedTerms: true,
+        content: makeCompleteGreetingLiteContent(),
+      },
+      fixture.deps,
+    );
+    expect(greetSubmit.ok).toBe(true);
+
+    const savedGreetGift = fixture.gifts.find((g) => g.orderCode === greet.orderCode)!;
+    expect(JSON.parse(savedGreetGift.contentJson).scenes.cover.title).toBe(
+      "Terima Kasih Banyak",
+    );
+
+    const greetProof = handleUploadPaymentProof(
+      {
+        orderCode: greet.orderCode,
+        token: greet.manageToken,
+        filename: "bukti-g.jpg",
+        mime: "image/jpeg",
+        dataBase64: VALID_JPEG_BASE64,
+      },
+      fixture.deps,
+    );
+    expect(greetProof.ok).toBe(true);
+  });
+
+  it("handleUploadPhoto menegakkan kuota maks 4 foto untuk greeting-lite dan maks 12 foto untuk anniversary", () => {
+    const fixture = makeOrderFixture();
+    const greet = createOrderForTest(fixture, { templateId: "greeting-lite" });
+
+    for (let i = 0; i < 4; i += 1) {
+      const okUp = handleUploadPhoto(
+        {
+          orderCode: greet.orderCode,
+          token: greet.manageToken,
+          filename: `g-${i}.jpg`,
+          mime: "image/jpeg",
+          dataBase64: VALID_JPEG_BASE64,
+        },
+        fixture.deps,
+      );
+      expect(okUp.ok).toBe(true);
+    }
+
+    const fifthGreet = handleUploadPhoto(
+      {
+        orderCode: greet.orderCode,
+        token: greet.manageToken,
+        filename: "g-5.jpg",
+        mime: "image/jpeg",
+        dataBase64: VALID_JPEG_BASE64,
+      },
+      fixture.deps,
+    );
+    expect(fifthGreet.ok).toBe(false);
+    if (!fifthGreet.ok) {
+      expect(fifthGreet.error.code).toBe("INVALID_INPUT");
+      expect(fifthGreet.error.message).toBe("Maksimal 4 foto untuk template ini.");
+    }
+
+    const anniv = createOrderForTest(fixture, { templateId: "anniversary" });
+    for (let i = 0; i < 12; i += 1) {
+      const okUp = handleUploadPhoto(
+        {
+          orderCode: anniv.orderCode,
+          token: anniv.manageToken,
+          filename: `a-${i}.png`,
+          mime: "image/png",
+          dataBase64: VALID_PNG_BASE64,
+        },
+        fixture.deps,
+      );
+      expect(okUp.ok).toBe(true);
+    }
+
+    const thirteenthAnniv = handleUploadPhoto(
+      {
+        orderCode: anniv.orderCode,
+        token: anniv.manageToken,
+        filename: "a-13.png",
+        mime: "image/png",
+        dataBase64: VALID_PNG_BASE64,
+      },
+      fixture.deps,
+    );
+    expect(thirteenthAnniv.ok).toBe(false);
+    if (!thirteenthAnniv.ok) {
+      expect(thirteenthAnniv.error.code).toBe("INVALID_INPUT");
+      expect(thirteenthAnniv.error.message).toBe("Maksimal 12 foto untuk template ini.");
+    }
+  });
+
+  it("handleDeletePhoto pada anniversary menyesuaikan scenes.timeline.items[].photoIndex ([0, 1, 2, null] -> [0, null, 1, null])", () => {
+    const fixture = makeOrderFixture();
+    const anniv = createOrderForTest(fixture, { templateId: "anniversary" });
+
+    const uploadedIds: string[] = [];
+    for (let i = 0; i < 3; i += 1) {
+      const up = handleUploadPhoto(
+        {
+          orderCode: anniv.orderCode,
+          token: anniv.manageToken,
+          filename: `momen-${i}.jpg`,
+          mime: "image/jpeg",
+          dataBase64: VALID_JPEG_BASE64,
+        },
+        fixture.deps,
+      );
+      if (!up.ok) {
+        throw new Error("Upload gagal pada setup tes deletePhoto anniversary.");
+      }
+      uploadedIds.push(up.data.asset.assetId);
+    }
+
+    const saveRes = handleSaveOrder(
+      {
+        orderCode: anniv.orderCode,
+        token: anniv.manageToken,
+        content: makeCompleteAnniversaryContent({
+          photos: uploadedIds.map((assetId, idx) => ({
+            assetId,
+            caption: `Foto ${idx}`,
+          })),
+          scenes: {
+            ...makeCompleteAnniversaryContent().scenes,
+            timeline: {
+              items: [
+                { date: "1", title: "M1", text: "T1", photoIndex: 0 },
+                { date: "2", title: "M2", text: "T2", photoIndex: 1 },
+                { date: "3", title: "M3", text: "T3", photoIndex: 2 },
+                { date: "4", title: "M4", text: "T4", photoIndex: null },
+              ],
+            },
+          },
+        }),
+      },
+      fixture.deps,
+    );
+    expect(saveRes.ok).toBe(true);
+
+    const delRes = handleDeletePhoto(
+      {
+        orderCode: anniv.orderCode,
+        token: anniv.manageToken,
+        assetId: uploadedIds[1],
+      },
+      fixture.deps,
+    );
+    expect(delRes.ok).toBe(true);
+
+    const updatedGift = fixture.gifts.find((g) => g.orderCode === anniv.orderCode)!;
+    const updatedContent = JSON.parse(updatedGift.contentJson);
+    expect(updatedContent.photos.map((p: { assetId: string }) => p.assetId)).toEqual([
+      uploadedIds[0],
+      uploadedIds[2],
+    ]);
+    expect(
+      updatedContent.scenes.timeline.items.map(
+        (it: { photoIndex: number | null }) => it.photoIndex,
+      ),
+    ).toEqual([0, null, 1, null]);
   });
 });
