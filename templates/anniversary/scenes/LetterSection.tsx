@@ -1,0 +1,189 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { GiftPaperCard } from "@/components/gift/GiftPrimitives";
+import type { MotionStyle } from "@/lib/themes";
+
+export interface LetterSectionProps {
+  enabled: boolean;
+  text: string;
+  recipientName: string;
+  recipientNickname: string;
+  senderName: string;
+  motion: MotionStyle;
+  shouldReduceMotion: boolean;
+}
+
+const CHARS_PER_TICK: Record<MotionStyle, number> = {
+  calm: 3,
+  playful: 4,
+  cinematic: 2,
+};
+
+const TICK_INTERVAL_MS: Record<MotionStyle, number> = {
+  calm: 28,
+  playful: 22,
+  cinematic: 34,
+};
+
+/**
+ * Bagian surat pribadi dalam satu kartu kertas (`max-w-[65ch]`) dengan efek ketik
+ * bertahap saat memasuki viewport serta tombol percepat untuk pembaca cepat.
+ */
+export function LetterSection({
+  enabled,
+  text,
+  recipientName,
+  recipientNickname,
+  senderName,
+  motion,
+  shouldReduceMotion,
+}: LetterSectionProps) {
+  const fullText = text.trim();
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const [hasEnteredViewport, setHasEnteredViewport] = useState(
+    () =>
+      typeof window === "undefined" ||
+      typeof IntersectionObserver === "undefined",
+  );
+  const [typedLength, setTypedLength] = useState(0);
+  const [showAll, setShowAll] = useState(false);
+
+  useEffect(() => {
+    if (!enabled || fullText.length === 0 || shouldReduceMotion || showAll) {
+      return;
+    }
+    const target = cardRef.current;
+    if (!target || typeof IntersectionObserver === "undefined") {
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setHasEnteredViewport(true);
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.2 },
+    );
+
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [enabled, fullText.length, shouldReduceMotion, showAll]);
+
+  useEffect(() => {
+    if (
+      !enabled ||
+      fullText.length === 0 ||
+      shouldReduceMotion ||
+      showAll ||
+      !hasEnteredViewport
+    ) {
+      return;
+    }
+
+    if (typedLength >= fullText.length) {
+      return;
+    }
+
+    const step = CHARS_PER_TICK[motion];
+    const intervalMs = TICK_INTERVAL_MS[motion];
+    const timer = window.setTimeout(() => {
+      setTypedLength((prev) => Math.min(prev + step, fullText.length));
+    }, intervalMs);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    enabled,
+    fullText.length,
+    shouldReduceMotion,
+    showAll,
+    hasEnteredViewport,
+    typedLength,
+    motion,
+  ]);
+
+  if (!enabled || fullText.length === 0) {
+    return null;
+  }
+
+  const isFullyRevealed =
+    shouldReduceMotion || showAll || typedLength >= fullText.length;
+  const visibleText = isFullyRevealed
+    ? fullText
+    : fullText.slice(0, typedLength);
+  const paragraphs = visibleText.split(/\n{2,}/).filter((p) => p.length > 0);
+  const recipientDisplay =
+    recipientNickname.trim() || recipientName.trim() || "Kamu";
+  const trimmedSender = senderName.trim();
+
+  return (
+    <section
+      aria-labelledby="anniversary-letter-heading"
+      className="mx-auto w-full max-w-xl px-5 py-10"
+    >
+      <div ref={cardRef} data-anniv-reveal="">
+        <GiftPaperCard
+          as="article"
+          padding="lg"
+          className="mx-auto w-full max-w-[65ch]"
+        >
+          <header className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-4">
+            <h2
+              id="anniversary-letter-heading"
+              className="text-sm font-medium text-[var(--primary)]"
+            >
+              Surat untuk {recipientDisplay}
+            </h2>
+
+            {!isFullyRevealed ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAll(true);
+                  setTypedLength(fullText.length);
+                }}
+                className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg px-3 py-1.5 text-xs font-medium text-[var(--primary)] transition-colors hover:bg-[var(--bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+              >
+                Tampilkan seluruh surat
+              </button>
+            ) : null}
+          </header>
+
+          <div
+            aria-live={shouldReduceMotion ? "off" : "off"}
+            className="min-h-[6rem] space-y-4"
+          >
+            {paragraphs.length > 0 ? (
+              paragraphs.map((paragraph, index) => (
+                <p
+                  key={`anniv-letter-p-${index}`}
+                  className={
+                    index === 0
+                      ? "whitespace-pre-line break-words font-serif text-lg leading-relaxed text-[var(--text)] sm:text-[19px]"
+                      : "whitespace-pre-line break-words text-base leading-relaxed text-[var(--text)] sm:text-[17px]"
+                  }
+                >
+                  {paragraph}
+                </p>
+              ))
+            ) : (
+              <p className="text-sm text-[var(--muted)]">
+                Menulis catatan...
+              </p>
+            )}
+          </div>
+
+          {trimmedSender ? (
+            <footer className="mt-8 pt-2">
+              <p className="break-words font-script text-2xl leading-snug text-[var(--primary)] sm:text-[28px]">
+                Dengan hangat, {trimmedSender}
+              </p>
+            </footer>
+          ) : null}
+        </GiftPaperCard>
+      </div>
+    </section>
+  );
+}
