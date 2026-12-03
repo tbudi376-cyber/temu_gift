@@ -28,6 +28,7 @@ export function GallerySection({
   const theme = useGiftTheme();
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const lastTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
 
   const safeActiveIndex =
@@ -45,6 +46,35 @@ export function GallerySection({
     closeButtonRef.current?.focus();
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Tab") {
+        const dialogEl = dialogRef.current;
+        if (!dialogEl) {
+          return;
+        }
+        const focusables = Array.from(
+          dialogEl.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          ),
+        );
+        if (focusables.length === 0) {
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement;
+
+        if (event.shiftKey) {
+          if (active === first || !dialogEl.contains(active)) {
+            event.preventDefault();
+            last.focus();
+          }
+        } else if (active === last || !dialogEl.contains(active)) {
+          event.preventDefault();
+          first.focus();
+        }
+        return;
+      }
+
       if (event.key === "Escape") {
         setActiveIndex(null);
         lastTriggerRef.current?.focus();
@@ -142,6 +172,7 @@ export function GallerySection({
 
       {safeActiveIndex !== null && activePhoto ? (
         <div
+          ref={dialogRef}
           role="dialog"
           aria-modal="true"
           aria-label="Pratinjau foto kenangan"

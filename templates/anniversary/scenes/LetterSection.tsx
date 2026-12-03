@@ -152,7 +152,7 @@ export function LetterSection({
           </header>
 
           <div
-            aria-live={shouldReduceMotion ? "off" : "off"}
+            aria-live="off"
             className="min-h-[6rem] space-y-4"
           >
             {paragraphs.length > 0 ? (

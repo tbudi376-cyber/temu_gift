@@ -123,7 +123,11 @@ export function AnniversaryScrollExperience({
           className="h-1 w-full bg-[var(--border)]"
         >
           <div
-            className="h-full bg-[var(--primary)] transition-[width] duration-150 ease-out"
+            className={
+              shouldReduceMotion
+                ? "h-full bg-[var(--primary)]"
+                : "h-full bg-[var(--primary)] transition-[width] duration-150 ease-out motion-reduce:transition-none"
+            }
             style={{ width: `${scrollProgress}%` }}
           />
         </div>
