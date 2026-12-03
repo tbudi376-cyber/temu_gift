@@ -67,7 +67,7 @@ export function CoverScene({
         initial={shouldReduceMotion ? false : { opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         transition={motionTransition}
-        className="flex flex-col items-center"
+        className="flex w-full flex-col items-center"
       >
         <div
           aria-hidden="true"

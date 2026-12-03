@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
+import { GiftPrimaryButton } from "@/components/gift/GiftPrimitives";
 import type { BirthdayStoryContent } from "@/templates/birthday-story/schema";
 import type { SceneProps } from "@/templates/types";
 
@@ -148,13 +149,13 @@ export function IntroScene({
             }
             className="w-full sm:w-auto"
           >
-            <button
+            <GiftPrimaryButton
               type="button"
               onClick={onNext}
-              className="inline-flex min-h-[48px] w-full items-center justify-center rounded-xl bg-[var(--primary)] px-7 py-3 text-base font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] sm:min-w-[180px]"
+              className="w-full sm:w-auto sm:min-w-[180px]"
             >
               Lanjut
-            </button>
+            </GiftPrimaryButton>
           </motion.div>
         ) : null}
       </div>

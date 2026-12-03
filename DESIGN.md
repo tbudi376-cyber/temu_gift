@@ -123,7 +123,12 @@ components:
 
 Temu Waktu Gift memperlakukan layar ponsel penerima bukan sebagai aplikasi web yang penuh kotak antarmuka, melainkan sebagai surat dan kenangan pribadi yang dibuka perlahan satu momen pada satu waktu. Setiap **scene** memberi ruang bernapas bagi kalimat, foto, dan interaksi sederhana tanpa kerumitan navigasi atau dekorasi yang mencuri perhatian dari pesan pembeli. Di sisi **Pembeli**, antarmuka pemesanan dan **Tautan Kelola** tetap terang, tenang, dan terstruktur agar pengisian konten dari HP terasa cepat dan meyakinkan, sembari menjaga identitas visual yang terpisah dari lini *Undangan Digital* Temu Waktu.
 
-Sistem ini bersifat lintas-**template** dan lintas-**tema**: satu kerangka token warna (`lib/themes.ts`), tipografi lokal (`app/layout.tsx`), dan ritme gerak menopang tiga karakter pengalaman (`birthday-story` yang ceria dengan transisi sinematik antar **scene** di Fase 1, lalu `anniversary` dan `greeting-lite` pada fase berikutnya). Seluruh gaya gerak (`calm`, `playful`, `cinematic`) tunduk pada `prefers-reduced-motion`, audio hanya aktif setelah ketukan pertama penerima, dan layar pembuka di `/g` dirancang menyatu dengan suasana **tema** untuk menutupi jeda awal API Apps Script (`1,8–3,5` detik).
+Sistem ini bersifat lintas-**template** dan lintas-**tema**: satu kerangka token warna (`lib/themes.ts`), tipografi lokal (`app/layout.tsx`), primitif bersama (`components/gift/GiftPrimitives.tsx`), dan ritme gerak menopang tiga karakter pengalaman:
+- `birthday-story` (`presentation: "steps"`): rangkaian sapaan pembuka, kuis ringan penuh kenangan, surat pribadi, dan bingkai polaroid penutup.
+- `anniversary` (`presentation: "scroll"`): cerita perjalanan hubungan bergaya gulir dengan layar muat & pancingan awal (`LoadingHookStage`), linimasa momen, galeri foto ber-lightbox, surat bertahap, pertanyaan interaktif ber-arena penghindar, dan penutup.
+- `greeting-lite` (`presentation: "steps"`): ucapan ringkas berbasis jenis momen (`occasion`) yang hemat elemen visual, cepat dibuka, dan dibatasi maksimal 4 foto.
+
+Seluruh gaya gerak (`calm`, `playful`, `cinematic`) tunduk pada `prefers-reduced-motion`, audio hanya aktif setelah ketukan pertama penerima, dan layar pembuka di `/g` dirancang menyatu dengan suasana **tema** untuk menutupi jeda awal API Apps Script (`1,8–3,5` detik).
 
 Penolakan visual yang dikonfirmasi: tidak ada gradien ungu generik khas tampilan AI, tidak ada tumpukan kartu bersarang (*card-in-card*) yang memenjarakan konten, tidak ada font sistem mentah tanpa hirarki, tidak ada animasi berlebih yang menguras baterai HP kelas menengah, dan tidak ada teks kecil ber-kontras rendah.
 
@@ -189,25 +194,36 @@ Seluruh warna antarmuka gift **wajib** merujuk pada lima preset **tema** resmi d
 
 ## Layout
 
-Tata letak menggunakan kolom tunggal terpusat yang nyaman dioperasikan satu tangan pada lebar HP `360px–430px` (`max-w-xl` / `576px` untuk panggung `SceneRunner`, `max-w-[65ch]` untuk lebar baca surat `LetterScene`, `max-w-md` / `448px` untuk kartu `UnlockScene`, dan `max-w-lg` / `512px` untuk `FinaleScene`). Kontainer luar `SceneRunner` menerapkan `min-h-[100dvh]` dengan bantalan *safe area* (`pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]`), header indikator progres atas (`px-5 pt-4 pb-2`), dan `<main>` dengan `px-5 pt-6 pb-28` (`112px` ruang bawah) agar tombol utama tidak pernah tertutup kontrol mengambang (`MusicPlayer` di kanan bawah atau panel `"Atur Demo"` di kiri bawah).
+Tata letak menggunakan kolom tunggal terpusat yang nyaman dioperasikan satu tangan pada lebar HP `360px–430px` (`max-w-xl` / `576px` untuk panggung `SceneRunner` dan bagian scroll `anniversary`, `max-w-[65ch]` untuk lebar baca surat pada `LetterScene`, `LetterSection`, dan `MessageScene`, `max-w-md` / `448px` untuk kartu `UnlockScene`, `CoverScene`, dan penutup `ClosingScene`, serta `max-w-lg` / `512px` untuk `FinaleScene`). Kontainer luar `SceneRunner` menerapkan `min-h-[100dvh]` dengan bantalan *safe area* (`pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]`), header indikator progres atas (`px-5 pt-4 pb-2` pada mode `steps`, atau bilah progres gulir sticky `h-1` pada mode `scroll`), dan `<main>` dengan `px-5 pt-6 pb-28` (`112px` ruang bawah pada mode `steps`, serta `pb-28` pada `LoadingHookStage`, `UnlockScene`, dan `ClosingSection` mode `scroll`) agar tombol utama maupun credit footer tidak pernah tertutup kontrol mengambang (`MusicPlayer` di kanan bawah, tombol `"Laporkan"` di `/g`, atau panel `"Atur Demo"` di kiri bawah).
 
-Untuk menutupi jeda *cold start* API Apps Script (`1,8–3,5` detik), `/g` langsung menampilkan `GiftLoadingScreen` bertema sebelum masuk ke `UnlockScene` atau `SceneRunner` dari satu panggilan tunggal `getGift`. Seluruh kontrol interaktif memiliki area sentuh minimal `44×44px` (`44px` untuk pil musik & tombol tampil/sembunyi sandi; `48px` untuk tombol CTA utama, input sandi, opsi kuis, dan thumbnail pemilih foto polaroid).
+Untuk menutupi jeda *cold start* API Apps Script (`1,8–3,5` detik), `/g` langsung menampilkan `GiftLoadingScreen` bertema sebelum masuk ke `UnlockScene` atau `SceneRunner` dari satu panggilan tunggal `getGift`. Seluruh kontrol interaktif memiliki area sentuh minimal `44×44px` (`44px` untuk pil musik, tombol tutup lightbox, pratinjau musik, & tombol tampil/sembunyi sandi; `48px` untuk tombol CTA utama `GiftPrimaryButton`, tombol sekunder `GiftSecondaryButton`, input sandi, opsi kuis, dan thumbnail pemilih foto polaroid).
+
+### Ritme Scroll Storytelling (`anniversary`)
+1. **Gerbang Muat & Pancingan (`LoadingHookStage`)**: layar muat singkat (`~900ms` dengan tombol lewati `Lanjut`) beralih ke tahap `hook` berisi sapaan personal dan CTA `Mulai Cerita` (`min-h-[100dvh]`, `pb-28`) sebagai ketukan pertama penerima.
+2. **Bilah Progres Sticky & Bagian Berurutan (`AnniversaryScrollExperience`)**: bilah progres `h-1` menempel di atas viewport (`0–100%`), memandu pembaca melewati `HeroSection` (`pt-14 pb-12 sm:pt-20 sm:pb-16`) → `TimelineSection` (`py-10`) → `GallerySection` (`py-10`, opsional) → `LetterSection` (`py-10`, opsional) → `InteractiveSection` (`py-10`, opsional) → `ClosingSection` (`pt-10 pb-28`).
+3. **Isolasi Bundel GSAP (`AnniversaryScrollLoader`)**: `gsap` dan `gsap/ScrollTrigger` dimuat dinamis hanya di klien (`ssr: false`) untuk `anniversary` dan dibersihkan sinkron lewat `gsap.context().revert()`. Template `birthday-story` dan `greeting-lite` tidak memuat GSAP.
 
 ## Elevation & Depth
 
 Sistem ini mengutamakan **pelapisan tonal (*tonal layering*)** antara kanvas `--bg` dan permukaan `--surface` yang dipisahkan garis tepi tonal `1px` (`--border`), sehingga halaman terasa ringan seperti kertas surat di atas meja, bukan tumpukan kartu SaaS yang berat.
 
-- **Flat-by-default (permukaan konten):** `LetterScene` dan `QuizScene` rata tanpa bayangan berat (`border border-[var(--border)] bg-[var(--surface)]`).
+- **Flat-by-default (permukaan konten):** `GiftPaperCard` dengan `elevation="flat"` untuk `LetterScene`, `LetterSection`, `MessageScene`, `InteractiveSection`, dan `QuizScene` (`border border-[var(--border)] bg-[var(--surface)]`).
 - **Ambient Lifted Polaroid & Floating Controls:**
-  - `shadow-sm` (`0 1px 2px 0 rgb(0 0 0 / 0.05)`) untuk bingkai kertas `UnlockScene` pada preset terang (pada `midnight-gold`, hanya `border`).
-  - `shadow-md` (`0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)`) untuk bingkai foto polaroid `FinaleScene` dan pil musik mengambang pada preset terang, diganti `ring-1 ring-[var(--border)]` atau `border-[var(--muted)]/45 shadow-lg shadow-black/40` pada `midnight-gold`.
-  - `shadow-xl` untuk panel `EmbedMusicPlayer` dan drawer pengaturan demo.
+  - `elevation="subtle"` (`shadow-sm` pada preset terang; tanpa shadow pada `midnight-gold`) untuk kartu `UnlockScene`, kartu momen `TimelineSection`, dan kartu foto `GallerySection`.
+  - `elevation="lifted"` (`shadow-md` pada preset terang; `ring-1 ring-[var(--border)]` pada `midnight-gold`) untuk bingkai foto polaroid `FinaleScene`, dialog lightbox `GallerySection`, dan pil mengambang `MusicPlayer` (`border-[var(--muted)]/45 shadow-lg shadow-black/40` pada `midnight-gold`).
+  - `shadow-xl` untuk panel `EmbedMusicPlayer`, `ReportDialog`, dan drawer pengaturan demo.
 
-**The Motion Cadence Rule.** Tiga preset gaya gerak (`MOTION_CONFIGS` di `lib/themes.ts`) mengatur ritme transisi `SceneRunner`, `IntroScene`, `LetterScene`, `UnlockScene`, dan `FinaleScene`:
+**The Motion Cadence Rule.** Tiga preset gaya gerak (`MOTION_CONFIGS` di `lib/themes.ts`) mengatur ritme transisi Framer Motion pada `SceneRunner`, `IntroScene`, `LetterScene`, `UnlockScene`, `FinaleScene`, dan `greeting-lite`:
 - `calm`: durasi `0.7s`, stagger `0.14s`, kurva `[0.22, 1, 0.36, 1]`
 - `playful`: durasi `0.5s`, stagger `0.08s`, kurva `[0.34, 1.56, 0.64, 1]`
 - `cinematic`: durasi `0.95s`, stagger `0.18s`, kurva `[0.16, 1, 0.3, 1]`
-Saat `prefers-reduced-motion: reduce` aktif, Framer Motion beralih ke `duration: 0.01s` tanpa pergeseran posisi dan `canvas-confetti` dinonaktifkan sepenuhnya.
+
+Untuk animasi scroll `anniversary` (`templates/anniversary/scroll-motion.ts`), GSAP + ScrollTrigger (`once: true`, `clearProps: "transform,opacity"`) menggunakan `MOTION_PRESETS` selaras:
+- `calm`: durasi `0.75s`, `ease: "power2.out"`, pergeseran `y: 18px`
+- `playful`: durasi `0.55s`, `ease: "back.out(1.25)"`, pergeseran `y: 22px`
+- `cinematic`: durasi `1.0s`, `ease: "power3.out"`, pergeseran `y: 26px`
+
+Efek ketik bertahap pada `LetterSection` (`anniversary`) dan `MessageScene` (`greeting-lite`) memulai teks dari karakter pertama (`typedLength = 1`) ketika pesan tidak kosong agar tidak terjadi kedipan placeholder sebelum tick pertama, menyediakan tombol skip `>= 44px`, serta mengikuti ritme `calm` (`3` kar / `28ms`), `playful` (`4` kar / `22ms`), dan `cinematic` (`2` kar / `34ms`). Saat `prefers-reduced-motion: reduce` aktif, Framer Motion beralih ke `duration: 0.01s`, GSAP tidak diinisialisasi, efek ketik langsung tampil utuh, dan `canvas-confetti` dinonaktifkan sepenuhnya.
 
 ## Shapes
 
@@ -219,26 +235,47 @@ Saat `prefers-reduced-motion: reduce` aktif, Framer Motion beralih ke `duration:
 
 ## Components
 
-### Primary CTA & Scene Navigation Buttons
-- **Shape:** `rounded-xl` (`12px`), `min-h-[48px]`, lebar penuh di HP dan `sm:w-auto sm:min-w-[180px]`.
-- **Color & States:** Latar `--primary`, teks `--on-primary`, `hover:opacity-95`, fokus jelas `focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]`, `disabled:opacity-60`.
+### Primitif Gift Bersama (`components/gift/GiftPrimitives.tsx`)
+Seluruh 3 template dan layar `UnlockScene` memakai lima primitif terstandar agar konsistensi bentuk, kontras di preset gelap `midnight-gold`, dan ukuran target sentuh terjaga:
+- **`GiftPrimaryButton`**: `rounded-xl` (`12px`), `min-h-[48px]`, `px-6 py-3`, teks rata tengah `text-base font-medium`, latar `--primary`, teks `--on-primary`, `hover:opacity-95`, fokus `focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]`, `disabled:opacity-60`.
+- **`GiftSecondaryButton`**: `rounded-xl`, `min-h-[48px]`, `px-5 py-3`, latar `--surface`, teks `--text`, garis tepi adaptif (`border-[var(--muted)]/45` pada `midnight-gold`, `border-[var(--border)]` pada preset terang), `hover:border-[var(--primary)]`.
+- **`GiftPaperCard`**: wadah tunggal `rounded-2xl` (`16px`) berdasar `border-[var(--border)] bg-[var(--surface)] text-[var(--text)]` dengan opsi `elevation` (`flat` | `subtle` | `lifted`) dan `padding` (`none` | `md` | `lg`) yang otomatis menukar bayangan menjadi `ring-1` pada mode gelap.
+- **`GiftMediaFrame`**: bingkai foto `aspect-[4/3] rounded-xl border-[var(--border)] bg-[var(--bg)]` dengan `object-cover` dan fallback ramah saat URL kosong atau gagal dimuat. Pada keadaan fallback, atribut `role="img" aria-label={safeAlt}` dipasang khusus pada pembungkus ikon agar paragraf teks fallback tetap terbaca oleh pembaca layar.
+- **`GiftBrandFooter`**: penutup seragam di bagian akhir tiap template berisi tombol opsional `GiftSecondaryButton` (`"Putar ulang cerita"`) dan credit `"Dibuat dengan Temu Waktu"` (`text-xs text-[var(--muted)]`).
 
-### Quiz Option Buttons (`QuizScene`)
+### Quiz Option Buttons (`QuizScene` — `birthday-story`)
 - **Shape:** `rounded-xl` (`12px`), `min-h-[48px]`, `px-4 py-3`, teks rata kiri `16px` (`text-base`).
 - **States:** Default `border-[var(--border)] bg-[var(--surface)]`; pilihan benar saat terjawab memakai `--primary` + `--on-primary`; pilihan keliru memakai `border-[var(--muted)] bg-[var(--bg)]` agar penekanan visual tidak terbalik. Memakai `aria-disabled` (bukan `disabled`) agar fokus keyboard tidak hilang ke `document.body`.
 
 ### Password Unlock Input (`UnlockScene`)
-- **Shape:** `rounded-xl` (`12px`), `min-h-[48px]`, lebar penuh, ikon amplop + gembok tersegel di atas heading.
+- **Shape:** `rounded-xl` (`12px`), `min-h-[48px]`, lebar penuh, ikon amplop + gembok tersegel di atas heading di dalam `GiftPaperCard elevation="subtle"`.
 - **Border & Contrast:** Latar `--bg` di atas permukaan `--surface` dengan `border-[var(--muted)]/70` (`>= 3,17:1` di semua preset; berubah menjadi `border-[var(--primary)]` saat error) dan tombol tampil/sembunyi sandi `44×44px`.
 
-### Letter Paper Surface (`LetterScene`)
-- **Shape & Measure:** Kontainer tunggal `max-w-[65ch]`, `rounded-2xl` (`16px`), `border-[var(--border)]`, `bg-[var(--surface)]`, padding `px-6 py-7 sm:px-9 sm:py-9`, tanpa kartu bersarang.
+### Letter Paper Surface (`LetterScene`, `LetterSection`, & `MessageScene`)
+- **Shape & Measure:** Satu `GiftPaperCard` tunggal `max-w-[65ch]`, `padding="lg"` (`px-6 py-7 sm:px-9 sm:py-9`), garis header surat `border-b border-[var(--border)]`, paragraf pembuka `font-serif text-lg sm:text-[19px]`, paragraf isi `text-base sm:text-[17px]`, dan tanda tangan `font-script` (`>= 24px`) tanpa kartu bersarang.
 
-### Polaroid Frame & Thumbnail Switcher (`FinaleScene`)
-- **Shape:** Bingkai `rounded-2xl`, foto `aspect-[4/3] rounded-xl object-cover`, caption `font-script` (`>= 20px`) di bawah foto, pemilih thumbnail `48×48px` (`rounded-lg`) bila foto `> 1`, serta credit `"Dibuat dengan Temu Waktu"` di bagian bawah.
+### Polaroid Frame & Thumbnail Switcher (`FinaleScene` — `birthday-story`)
+- **Shape:** Bingkai `rounded-2xl`, `GiftMediaFrame` di dalam, caption `font-script` (`>= 20px`) di bawah foto, pemilih thumbnail `48×48px` (`rounded-lg`) bila foto `> 1`, serta `GiftBrandFooter`.
+
+### Timeline Rail, Galeri Lightbox, & Arena Tombol Penghindar (`anniversary`)
+- **Timeline Rail (`TimelineSection`):** Daftar terurut dengan rel vertikal `border-l-2 border-[var(--border)] pl-6 sm:pl-8`, penanda lingkaran `14×14px` berpusat di rel (`-left-[32px] sm:-left-[40px]`, `border-2 border-[var(--bg)] bg-[var(--primary)]`), serta kartu `GiftPaperCard elevation="subtle"` per momen (tanggal opsional, judul `font-serif text-xl`, teks `text-base`, dan `GiftMediaFrame` opsional).
+- **Galeri & Lightbox (`GallerySection`):** Grid 1–2 kolom kartu foto `GiftMediaFrame` yang membuka dialog modal `role="dialog" aria-modal="true"` dengan trap fokus `Tab`/`Shift+Tab`, navigasi `Escape` / `ArrowLeft` / `ArrowRight`, tombol tutup & navigasi `>= 44×44px` ber-border adaptif `midnight-gold`, serta pemulihan fokus ke tombol foto pemanggil saat ditutup.
+- **Arena Tombol Penghindar (`InteractiveSection`):**
+  - Tombol **Ya** (`GiftPrimaryButton`) selalu stabil di atas arena dengan lebar penuh di HP (`sm:min-w-[200px]`).
+  - Tombol **Tidak** (`GiftSecondaryButton`, `w-max max-w-full`) bergerak di dalam arena `min-h-[112px]` melalui 5 slot koordinat sudut aman (`SAFE_ARENA_SLOTS`) agar tidak pernah keluar kartu atau menutupi tombol Ya pada layar `360px`.
+  - Hover mouse (`onPointerEnter` khusus `pointerType === "mouse"`) atau ketukan/aktivasi keyboard (`onClick`, hingga `5` kali) memicu perpindahan dan mengumumkan pesan ramah lewat `role="status" aria-live="polite"`; pada ketukan ke-6 tombol menetap tenang dan tetap dapat diklik. Saat `prefers-reduced-motion` aktif, posisi tombol tidak berpindah dan hanya pesan status yang diperbarui.
+  - Memilih **Ya** menampilkan blok respons (`#anniversary-pre-closing`) berisi ikon hati, teks `afterYes`, dan konfeti ringan (kecuali saat `prefers-reduced-motion` aktif).
+
+### Minimalisme Berbasis Momen (`greeting-lite`)
+- **Prinsip Ringkas (`distill`):** 4 **scene** berurutan (`CoverScene` → `MessageScene` → `PhotosScene` opsional maks `4` foto → `ClosingScene`), tanpa GSAP, tanpa kuis, dan tanpa lightbox tambahan.
+- **Aturan Efek per Momen (`OCCASION_META`):** Nuansa penutup dan animasi mengikuti `occasion`. Momen bernada tulus atau apresiasi seperti `maaf`, `terima_kasih`, dan `custom` berjalan dengan **nol konfeti** (`allowConfetti: false`) dan transisi masuk hanya pudar lembut tanpa pantulan vertikal; momen perayaan (`ulang_tahun`, `anniversary`, `selamat`, `semangat`) memicu konfeti ringan bertoken `--primary` dan `--accent` (kecuali saat `prefers-reduced-motion` aktif).
 
 ### Floating Music Control (`MusicPlayer`)
 - **Shape & Behavior:** Pil `rounded-full` (`min-h-[44px]`), melayang di kanan bawah (`right-4 bottom-[max(1rem,env(safe-area-inset-bottom))]`), mendukung `none`, `library` (`<audio preload="none">`), dan `embed` tervalidasi (`<iframe>` hanya dipasang setelah ketukan pengguna, panel dapat ditutup lewat tombol `×` atau `Escape`).
+
+### Kontrol Pratinjau Pustaka Musik Pembeli (`MusicPicker`)
+- **3 Mode Terpadu:** Pemilih radio/tombol berstatus `aria-pressed` untuk `Tanpa Musik`, `Lagu Pilihan`, dan `Tautan Spotify / YouTube` (`min-h-[44px]`).
+- **Daftar Lagu & Pratinjau (`<audio preload="none">`):** Tiap baris lagu memisahkan tombol pilih lagu (ikon centang + judul + artis + badge mood + durasi `font-mono`) dari tombol pratinjau `Putar` / `Hentikan` (`min-h-[44px]`, `aria-pressed`), menampilkan lencana `Sedang diputar` hanya pada lagu aktif, otomatis menghentikan audio saat berpindah mode atau unmount, menampilkan galat pemutaran secara aksesibel (`role="alert"`), dan menyediakan dua tombol pengalihan cepat (`Pakai Tautan Spotify / YouTube` atau `Pilih Tanpa Musik`) apabila daftar lagu kosong.
 
 ## Do's and Don'ts
 

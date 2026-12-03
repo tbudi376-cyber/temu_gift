@@ -34,7 +34,9 @@ export function MessageScene({
   const shouldReduceMotion = useReducedMotion() ?? false;
   const fullText = content.scenes.message.text.replace(/\r\n/g, "\n").trim();
 
-  const [typedLength, setTypedLength] = useState(0);
+  const [typedLength, setTypedLength] = useState(() =>
+    fullText.length > 0 ? 1 : 0,
+  );
   const [showAll, setShowAll] = useState(false);
 
   const isFullyRevealed =

@@ -198,7 +198,12 @@ export function GallerySection({
                 type="button"
                 onClick={closeLightbox}
                 aria-label="Tutup pratinjau foto"
-                className="inline-flex h-11 w-11 min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-full border border-[var(--border)] bg-[var(--bg)] text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                className={[
+                  "inline-flex h-11 w-11 min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-full border bg-[var(--bg)] text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]",
+                  theme.preset.isDark
+                    ? "border-[var(--muted)]/45"
+                    : "border-[var(--border)]",
+                ].join(" ")}
               >
                 <X className="h-5 w-5" aria-hidden="true" />
               </button>
@@ -226,7 +231,12 @@ export function GallerySection({
                     )
                   }
                   aria-label="Foto sebelumnya"
-                  className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-4 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                  className={[
+                    "inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center gap-1.5 rounded-xl border bg-[var(--bg)] px-4 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]",
+                    theme.preset.isDark
+                      ? "border-[var(--muted)]/45"
+                      : "border-[var(--border)]",
+                  ].join(" ")}
                 >
                   <ChevronLeft className="h-4 w-4" aria-hidden="true" />
                   <span>Sebelumnya</span>
@@ -238,7 +248,12 @@ export function GallerySection({
                     setActiveIndex((safeActiveIndex + 1) % photos.length)
                   }
                   aria-label="Foto berikutnya"
-                  className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-4 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                  className={[
+                    "inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center gap-1.5 rounded-xl border bg-[var(--bg)] px-4 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]",
+                    theme.preset.isDark
+                      ? "border-[var(--muted)]/45"
+                      : "border-[var(--border)]",
+                  ].join(" ")}
                 >
                   <span>Berikutnya</span>
                   <ChevronRight className="h-4 w-4" aria-hidden="true" />

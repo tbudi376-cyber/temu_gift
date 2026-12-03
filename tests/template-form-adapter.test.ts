@@ -274,6 +274,63 @@ describe("syncContentAfterPhotoChange (paritas dengan handleDeletePhoto Apps Scr
     const synced = syncContentAfterPhotoChange(greetingLiteDemoContent, fivePhotos);
     expect(synced.photos).toHaveLength(4);
   });
+
+  it("mengabaikan deletedIndex negatif (< 0) saat menyinkronkan polaroid maupun timeline", () => {
+    const bdayWithPolaroid = {
+      ...birthdayStoryDemoContent,
+      photos: [
+        { assetId: "p0", caption: "" },
+        { assetId: "p1", caption: "" },
+      ],
+      scenes: {
+        ...birthdayStoryDemoContent.scenes,
+        finale: {
+          ...birthdayStoryDemoContent.scenes.finale,
+          polaroidPhotoIndex: 1,
+        },
+      },
+    };
+    const bdaySynced = syncContentAfterPhotoChange(
+      bdayWithPolaroid,
+      bdayWithPolaroid.photos,
+      -1,
+    );
+    if (!isBirthdayStoryContent(bdaySynced)) {
+      throw new Error("Expected birthday-story");
+    }
+    expect(bdaySynced.scenes.finale.polaroidPhotoIndex).toBe(1);
+
+    const annivWithTimelinePhoto = {
+      ...anniversaryDemoContent,
+      photos: [
+        { assetId: "a0", caption: "" },
+        { assetId: "a1", caption: "" },
+      ],
+      scenes: {
+        ...anniversaryDemoContent.scenes,
+        timeline: {
+          items: [
+            { date: "1", title: "M1", text: "T1", photoIndex: 0 },
+            { date: "2", title: "M2", text: "T2", photoIndex: 1 },
+            { date: "3", title: "M3", text: "T3", photoIndex: null },
+          ],
+        },
+      },
+    };
+    const annivSynced = syncContentAfterPhotoChange(
+      annivWithTimelinePhoto,
+      annivWithTimelinePhoto.photos,
+      -1,
+    );
+    if (!isAnniversaryContent(annivSynced)) {
+      throw new Error("Expected anniversary");
+    }
+    expect(annivSynced.scenes.timeline.items.map((i) => i.photoIndex)).toEqual([
+      0,
+      1,
+      null,
+    ]);
+  });
 });
 
 describe("getTemplateTextField & setTemplateTextField", () => {

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { CheckCircle2, Smile } from "lucide-react";
+import { GiftPrimaryButton } from "@/components/gift/GiftPrimitives";
 import type { BirthdayStoryContent } from "@/templates/birthday-story/schema";
 import type { SceneProps } from "@/templates/types";
 
@@ -47,13 +48,13 @@ export function QuizScene({
         <h1 className="text-base text-[var(--muted)]">
           Belum ada pertanyaan kuis di bagian ini.
         </h1>
-        <button
+        <GiftPrimaryButton
           type="button"
           onClick={onNext}
-          className="mt-6 inline-flex min-h-[48px] w-full items-center justify-center rounded-xl bg-[var(--primary)] px-6 py-3 text-base font-medium text-[var(--on-primary)] sm:w-auto sm:min-w-[180px]"
+          className="mt-6 w-full sm:w-auto sm:min-w-[180px]"
         >
           Lanjut
-        </button>
+        </GiftPrimaryButton>
       </section>
     );
   }
@@ -228,13 +229,13 @@ export function QuizScene({
               <span>{feedbackText}</span>
             </div>
 
-            <button
+            <GiftPrimaryButton
               type="button"
               onClick={handleAdvance}
-              className="inline-flex min-h-[48px] w-full items-center justify-center rounded-xl bg-[var(--primary)] px-6 py-3 text-base font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] sm:w-auto sm:min-w-[200px]"
+              className="w-full sm:w-auto sm:min-w-[200px]"
             >
               {isLastQuestion ? "Lanjut" : "Pertanyaan Berikutnya"}
-            </button>
+            </GiftPrimaryButton>
           </motion.div>
         ) : null}
       </motion.div>

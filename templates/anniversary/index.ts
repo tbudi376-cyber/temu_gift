@@ -174,6 +174,15 @@ const ANNIVERSARY_FORM_STEPS: readonly FormStepDefinition[] = [
     adminEditable: true,
     fields: [
       {
+        id: "anniv-gallery-toggle",
+        name: "scenes.gallery",
+        label: "Pengaturan Galeri Foto",
+        type: "gallery_toggle",
+        required: false,
+        helperText:
+          "Tampilkan grid galeri beserta pratinjau lightbox dan keterangan foto.",
+      },
+      {
         id: "anniv-photo-gallery",
         name: "photos",
         label: "Foto Kenangan",
@@ -183,15 +192,6 @@ const ANNIVERSARY_FORM_STEPS: readonly FormStepDefinition[] = [
           "Format JPG, PNG, atau WebP (maks 12 foto). Setiap foto bisa diberi keterangan hingga 80 karakter.",
         maxLength: 80,
         maxItems: MAX_ANNIVERSARY_PHOTOS,
-      },
-      {
-        id: "anniv-gallery-toggle",
-        name: "scenes.gallery",
-        label: "Pengaturan Galeri Foto",
-        type: "gallery_toggle",
-        required: false,
-        helperText:
-          "Tampilkan grid galeri beserta pratinjau lightbox dan keterangan foto.",
       },
     ],
   },

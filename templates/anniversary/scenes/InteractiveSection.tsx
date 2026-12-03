@@ -190,7 +190,7 @@ export function InteractiveSection({
                       transform: activeSlot.transform,
                     }}
                     className={[
-                      "absolute max-w-full",
+                      "absolute w-max max-w-full",
                       shouldReduceMotion
                         ? ""
                         : "transition-[left,top,transform] duration-200 ease-out",

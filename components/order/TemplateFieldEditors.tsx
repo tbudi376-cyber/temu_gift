@@ -606,7 +606,7 @@ export function InteractiveEditor({
 
       {!interactive.enabled ? (
         <p className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-4 py-3 text-sm text-[var(--muted)]">
-          Bagian pertanyaan interaktif dan respons penutup (`preClosing`) dimatikan dan tidak akan tampil pada gift.
+          Bagian pertanyaan interaktif dan pesan respons setelah jawaban positif dimatikan dan tidak akan tampil pada gift.
         </p>
       ) : (
         <div className="space-y-4 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4">
@@ -738,7 +738,7 @@ export function InteractiveEditor({
                 aria-hidden="true"
               />
               <span>
-                Bagian respons (`preClosing`) otomatis tampil tepat setelah penerima mengetuk tombol jawaban positif sebelum menuju penutup.
+                Pesan respons ini otomatis tampil tepat setelah penerima mengetuk tombol jawaban positif sebelum menuju bagian penutup.
               </span>
             </p>
           </div>

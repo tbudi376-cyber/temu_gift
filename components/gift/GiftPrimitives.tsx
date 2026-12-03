@@ -29,7 +29,7 @@ export function GiftPrimaryButton({
     <button
       type={type}
       className={[
-        "inline-flex min-h-[48px] cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-6 py-3 text-base font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-60",
+        "inline-flex min-h-[48px] cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-6 py-3 text-center text-base font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-60",
         fullWidth ? "w-full" : "",
         className,
       ]
@@ -64,7 +64,7 @@ export function GiftSecondaryButton({
     <button
       type={type}
       className={[
-        "inline-flex min-h-[48px] cursor-pointer items-center justify-center gap-2 rounded-xl border bg-[var(--surface)] px-5 py-3 text-base font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-60",
+        "inline-flex min-h-[48px] cursor-pointer items-center justify-center gap-2 rounded-xl border bg-[var(--surface)] px-5 py-3 text-center text-base font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-60",
         theme.preset.isDark
           ? "border-[var(--muted)]/45"
           : "border-[var(--border)]",
@@ -194,8 +194,6 @@ export function GiftMediaFrame({
         />
       ) : (
         <div
-          role="img"
-          aria-label={safeAlt}
           className={[
             "flex w-full flex-col items-center justify-center gap-2.5 p-6 text-center",
             aspectClassName,
@@ -203,10 +201,16 @@ export function GiftMediaFrame({
             .filter(Boolean)
             .join(" ")}
         >
-          <ImageIcon
-            className="h-8 w-8 text-[var(--muted)]"
-            aria-hidden="true"
-          />
+          <span
+            role="img"
+            aria-label={safeAlt}
+            className="inline-flex items-center justify-center"
+          >
+            <ImageIcon
+              className="h-8 w-8 text-[var(--muted)]"
+              aria-hidden="true"
+            />
+          </span>
           <p className="text-sm text-[var(--muted)]">{fallbackText}</p>
         </div>
       )}

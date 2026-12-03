@@ -571,15 +571,20 @@ export function syncContentAfterPhotoChange(
   nextPhotos: OrderPhotoItem[],
   deletedIndex?: number,
 ): AnyGiftContent {
+  const hasValidDeletedIndex =
+    deletedIndex !== undefined &&
+    Number.isInteger(deletedIndex) &&
+    deletedIndex >= 0;
+
   if (isBirthdayStoryContent(content)) {
     const currentPolaroid = content.scenes.finale.polaroidPhotoIndex;
     let nextPolaroid = currentPolaroid;
     if (
       nextPhotos.length === 0 ||
-      (deletedIndex !== undefined && deletedIndex === currentPolaroid)
+      (hasValidDeletedIndex && deletedIndex === currentPolaroid)
     ) {
       nextPolaroid = 0;
-    } else if (deletedIndex !== undefined && deletedIndex < currentPolaroid) {
+    } else if (hasValidDeletedIndex && deletedIndex < currentPolaroid) {
       nextPolaroid = currentPolaroid - 1;
     }
     if (nextPolaroid < 0 || nextPolaroid >= nextPhotos.length) {
@@ -605,12 +610,9 @@ export function syncContentAfterPhotoChange(
         return item;
       }
       let nextIdx: number | null = item.photoIndex;
-      if (deletedIndex !== undefined && item.photoIndex === deletedIndex) {
+      if (hasValidDeletedIndex && item.photoIndex === deletedIndex) {
         nextIdx = null;
-      } else if (
-        deletedIndex !== undefined &&
-        item.photoIndex > deletedIndex
-      ) {
+      } else if (hasValidDeletedIndex && item.photoIndex > deletedIndex) {
         nextIdx = item.photoIndex - 1;
       }
       if (

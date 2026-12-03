@@ -187,7 +187,7 @@ export function FinaleScene({
                 aria-label={thumbLabel}
                 aria-pressed={isSelected}
                 className={[
-                  "relative flex h-12 w-12 min-h-[44px] min-w-[44px] items-center justify-center overflow-hidden rounded-xl border-2 bg-[var(--surface)] transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]",
+                  "relative flex h-12 w-12 min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center overflow-hidden rounded-lg border-2 bg-[var(--surface)] transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]",
                   isSelected
                     ? "border-[var(--primary)] ring-2 ring-[var(--primary)]/30"
                     : "border-[var(--border)] opacity-80 hover:opacity-100",

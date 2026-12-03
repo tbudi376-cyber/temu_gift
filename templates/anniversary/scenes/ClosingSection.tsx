@@ -84,7 +84,7 @@ export function ClosingSection({
     <section
       ref={sectionRef}
       aria-labelledby="anniversary-closing-heading"
-      className="mx-auto flex w-full max-w-xl flex-col items-center px-5 pt-10 pb-24 text-center"
+      className="mx-auto flex w-full max-w-xl flex-col items-center px-5 pt-10 pb-28 text-center"
     >
       {trimmedDate ? (
         <p

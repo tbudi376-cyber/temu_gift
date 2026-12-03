@@ -54,7 +54,7 @@ export function LoadingHookStage({
     return (
       <section
         aria-label="Memuat cerita"
-        className="mx-auto flex min-h-[100dvh] w-full max-w-xl flex-col items-center justify-center px-5 py-12 text-center"
+        className="mx-auto flex min-h-[100dvh] w-full max-w-xl flex-col items-center justify-center px-5 pt-10 pb-28 text-center"
       >
         <div
           aria-hidden="true"

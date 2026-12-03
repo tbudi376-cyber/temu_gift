@@ -46,7 +46,9 @@ export function LetterSection({
       typeof window === "undefined" ||
       typeof IntersectionObserver === "undefined",
   );
-  const [typedLength, setTypedLength] = useState(0);
+  const [typedLength, setTypedLength] = useState(() =>
+    fullText.length > 0 ? 1 : 0,
+  );
   const [showAll, setShowAll] = useState(false);
 
   useEffect(() => {

@@ -205,7 +205,7 @@ export function DemoPlayerClient({ templateId }: DemoPlayerClientProps) {
                       >
                         <span
                           aria-hidden="true"
-                          className="h-3.5 w-3.5 shrink-0 rounded-full border border-black/15"
+                          className="h-3.5 w-3.5 shrink-0 rounded-full border border-[var(--muted)]/40"
                           style={{ backgroundColor: preset.tokens.primary }}
                         />
                         <span className="truncate">{preset.label}</span>

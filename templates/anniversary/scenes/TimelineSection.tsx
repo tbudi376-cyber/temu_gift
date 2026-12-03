@@ -61,7 +61,7 @@ export function TimelineSection({
             >
               <span
                 aria-hidden="true"
-                className="absolute -left-[31px] top-6 h-3.5 w-3.5 rounded-full border-2 border-[var(--surface)] bg-[var(--primary)] sm:-left-[39px]"
+                className="absolute -left-[32px] top-6 h-3.5 w-3.5 rounded-full border-2 border-[var(--bg)] bg-[var(--primary)] sm:-left-[40px]"
               />
 
               <GiftPaperCard as="article" elevation="subtle" padding="md">

@@ -2404,18 +2404,7 @@ export function DynamicForm({
       }
 
       case "photo_gallery": {
-        return (
-          <div key={field.id} className="space-y-2">
-            <p className="text-sm font-semibold text-[var(--text)]">
-              {field.label}
-            </p>
-            {field.helperText ? (
-              <p className="text-xs leading-relaxed text-[var(--muted)]">
-                {field.helperText}
-              </p>
-            ) : null}
-          </div>
-        );
+        return null;
       }
 
       case "theme_picker": {
@@ -3254,7 +3243,20 @@ export function DynamicForm({
           {currentStep.fields.map((field) => renderField(field))}
 
           {/* Pertahankan PhotoUploader tetap terpasang agar antrean unggah tidak terputus saat berpindah langkah */}
-          <div className={isPhotoStepActive ? "block" : "hidden"}>
+          <div className={isPhotoStepActive ? "block space-y-2" : "hidden"}>
+            {photoStepField ? (
+              <div className="space-y-1">
+                <p className="text-sm font-semibold text-[var(--text)]">
+                  {photoStepField.label}
+                </p>
+                {photoStepField.helperText ? (
+                  <p className="text-xs leading-relaxed text-[var(--muted)]">
+                    {photoStepField.helperText}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+
             <PhotoUploader
               photos={content.photos}
               photoUrls={photoUrls}
