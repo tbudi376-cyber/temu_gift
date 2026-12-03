@@ -82,7 +82,7 @@ export interface SceneDefinition<TContent = Record<string, unknown>> {
 }
 
 export interface TemplateDefinition<TContent = Record<string, unknown>> {
-  id: TemplateId;
+  id: AllTemplateId;
   name: string;
   description: string;
   schemaVersion: number;

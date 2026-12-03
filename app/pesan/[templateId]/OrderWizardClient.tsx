@@ -26,10 +26,10 @@ import { formatRupiah, themeConfigSchema } from "@/lib/order-schema";
 import type { GiftThemeConfig } from "@/lib/themes";
 import { getTemplate, type RegisteredTemplate } from "@/templates";
 import type { BirthdayStoryContent } from "@/templates/birthday-story/schema";
-import type { TemplateId } from "@/templates/types";
+import type { AllTemplateId } from "@/templates/types";
 
 export interface OrderWizardClientProps {
-  templateId: TemplateId;
+  templateId: AllTemplateId;
 }
 
 interface StoredActiveDraft {
