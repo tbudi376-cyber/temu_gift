@@ -5,7 +5,7 @@
 **Status Code Review:** **Approved** (`5aae807..3954f2c`, 0 Critical, 0 Important)
 **Status Deploy Live:**
 - **Apps Script Web App:** **`@11`** (`AKfycbwDRdAlGgAmqfkFzDdbgUNAv2mrw-nYg3nU0wDeHciFQdciADtZejxcteCdoCMWbMIa`, `phase: 4`)
-- **Cloudflare Pages Preview:** `https://fase-4.temu-waktu-gift-spike.pages.dev` (`https://9fe72cbf.temu-waktu-gift-spike.pages.dev`)
+- **Cloudflare Pages Preview:** `https://fase-4.temu-waktu-gift-spike.pages.dev` (`https://589f62b3.temu-waktu-gift-spike.pages.dev`)
 
 ---
 
@@ -29,7 +29,7 @@
    - `TEMPLATE_REGISTRY` dan `ORDERABLE_TEMPLATE_IDS` mengaktifkan ketiga template; `/demo/[templateId]` dan `/pesan/[templateId]` menghasilkan 3 halaman statis masing-masing, sementara `/g`, `/preview`, dan `/kelola` mendukung seluruh kombinasi 3 template × 5 preset tema (`rose`, `midnight-gold`, `sage`, `sunset`, `ocean`) × 3 gaya gerak (`calm`, `playful`, `cinematic`).
    - `GiftPrimitives.tsx` dan `UnlockScene.tsx` menyeragamkan tombol, bingkai media, kartu, dan footer di bawah `DESIGN.md` (merujuk 5 preset `TEMPLATES.md` §4).
    - `lib/template-form-adapter.ts` & `DynamicForm.tsx` menyatukan penyuntingan pembeli + admin (`?a=`), dengan paritas `syncContentAfterPhotoChange` terhadap `handleDeletePhoto`.
-   - `MusicPicker.tsx` & `MusicPlayer.tsx` menampilkan pratinjau audio `<audio preload="none">` berbasis klik pengguna dan embed opsional, didukung 2 track MP3 CC0 buatan lokal (`public/music/hangat-senja.mp3` & `langkah-manis.mp3`) yang dicatat di `docs/ASSETS.md`.
+   - `MusicPicker.tsx` & `MusicPlayer.tsx` menampilkan pratinjau audio `<audio preload="none">` berbasis klik pengguna dan embed opsional, didukung 2 track MP3 CC0 buatan lokal (`public/music/hangat-senja.mp3` & `langkah-manis.mp3`) yang dicatat di `docs/ASSETS.md`. Mode `library` mendukung auto-start sinkron satu kali pada ketukan tombol pembuka pertama (`requestStartGiftMusic()` di `AnniversaryScrollExperience` `handleStartStory` dan `SceneRunner` `handleNext`), gagal dengan tenang bila ditolak browser, dan tidak menyala ulang setelah dijeda manual maupun memicu mode `embed`.
 
 ---
 
@@ -46,7 +46,8 @@
 - `0cf8095` — `feat(ui): register all 3 templates, generalize DynamicForm, and polish MusicPicker/MusicPlayer`
 - `3954f2c` — `polish(ui): harmonize 3 templates with DESIGN.md presets and impeccable audit`
 - `4fd52eb` — `docs(fase-4): add plan, decisions, design alignment note, and handoff`
-- Plus commit pembaruan hasil deploy live `@11` & Cloudflare Pages preview `fase-4` di `docs/DECISIONS.md` dan `docs/handoff/fase-4.md`.
+- `39fca8d` — `docs(fase-4): record live Apps Script @11 and Cloudflare Pages preview deploy`
+- Plus commit perbaikan UX auto-start musik interaksi pertama (`MusicPlayer.tsx`, `SceneRunner.tsx`, `AnniversaryScrollExperience.tsx`, `tests/music-player-autostart.test.ts`, serta pembaruan `docs/DECISIONS.md` & `docs/handoff/fase-4.md` untuk deployment `589f62b3`).
 
 ---
 
@@ -59,14 +60,14 @@
 | Apps Script `npm run build` | **LULUS** | `dist/Code.js` + `dist/appsscript.json` (`phase: 4`) |
 | Frontend `npm run lint` | **LULUS** | `0` error |
 | Frontend `npx tsc --noEmit` | **LULUS** | `0` error |
-| Frontend `npm run test` | **LULUS** | **11 file / 110 tes** (Vitest) |
+| Frontend `npm run test` | **LULUS** | **12 file / 117 tes** (Vitest, termasuk `music-player-autostart.test.ts`) |
 | Frontend `next build --webpack` | **LULUS** | **14/14 rute statis** termasuk `/demo/*`, `/pesan/*`, `/g`, `/preview`, `/kelola`, `/lacak`, `/pesan/sukses` |
 | Isolasi chunk GSAP (`out/`) | **LULUS** | Chunk GSAP (`18`, `422`, `911`, `c15bf2b0`) bersifat async-only; **0** kemunculan di `out/demo/{birthday-story,greeting-lite}.html` dan `out/pesan/{birthday-story,greeting-lite}.html`; **0** impor statis `gsap` di sumber |
 | Invarian Sanitasi (`out/` & sumber) | **LULUS** | `0` CDN di kode sumber, `0` `dangerouslySetInnerHTML`, `0` rahasia (`ADMIN_SECRET`/`HMAC_SECRET`/`TURNSTILE_SECRET`) di `out/`, `0` `@next/swc-wasm-nodejs` di `package.json` |
 | Whole-branch Code Review | **Approved** | `5aae807..3954f2c`: 0 Critical, 0 Important, 7 Minor non-blocking |
 | Deploy Apps Script `@11` & Smoke Test | **LULUS** | `clasp push --force` + `clasp deploy @11` (`AKfycbwDRdAlGgAmqfkFzDdbgUNAv2mrw-nYg3nU0wDeHciFQdciADtZejxcteCdoCMWbMIa`), `GET/POST ping` (`phase: 4`), `getPublicConfig` (`3` template aktif, `musicTracks: []` sebelum seed) |
-| Build `out/` (`NEXT_PUBLIC_API_URL` `@11`) | **LULUS** | `4` kecocokan ID `@11`, `0` ID `@10`, `23` berkas terverifikasi, isolasi chunk GSAP tetap lulus |
-| Cloudflare Pages Preview (`fase-4`) | **LULUS (`HTTP/2 200`)** | `https://fase-4.temu-waktu-gift-spike.pages.dev` (`9fe72cbf`); `/`, `/demo/*`, `/pesan/*`, `/music/*.mp3` (`audio/mpeg`), `/g/demo-sari-bimo` mengembalikan `HTTP/2 200`, `DENY`, CSP `frame-ancestors 'none'`, dan `noindex, nofollow` pada `/pesan/*` & `/g/*` |
+| Build `out/` (`NEXT_PUBLIC_API_URL` `@11`) | **LULUS** | `4` kecocokan ID `@11`, `0` ID `@10`, `0` rahasia, isolasi chunk GSAP tetap lulus |
+| Cloudflare Pages Preview (`fase-4`) | **LULUS (`HTTP/2 200`)** | `https://fase-4.temu-waktu-gift-spike.pages.dev` (`589f62b3`, sebelumnya `9fe72cbf`); `/demo/*`, `/music/*.mp3` (`audio/mpeg`) & rute `9fe72cbf` lainnya mengembalikan `HTTP/2 200`, `DENY`, CSP `frame-ancestors 'none'`, dan `noindex, nofollow` |
 
 ---
 

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { requestStartGiftMusic } from "@/components/gift/MusicPlayer";
 import { useGiftTheme } from "@/components/gift/ThemeProvider";
 import type { TemplateDefinition } from "@/templates/types";
 
@@ -145,6 +146,9 @@ export function SceneRunner<TContent = Record<string, unknown>>({
   ];
 
   const handleNext = () => {
+    if (!hasInteractedRef.current) {
+      requestStartGiftMusic();
+    }
     hasInteractedRef.current = true;
     setCurrentIndex((prev) => (prev + 1 < totalScenes ? prev + 1 : prev));
   };

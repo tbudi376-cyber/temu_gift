@@ -6,6 +6,83 @@ import { useGiftTheme } from "@/components/gift/ThemeProvider";
 import type { GiftMusicConfig, PublicMusicTrack } from "@/lib/api/types";
 import { validateAndNormalizeEmbedUrl } from "@/lib/embed";
 
+export const GIFT_MUSIC_START_EVENT = "temuwaktu:gift-music-start";
+
+/**
+ * Memancarkan event sinkron di dalam call-stack interaksi klik pengguna
+ * agar pemutar musik mode `library` dapat memanggil `audioEl.play()` langsung
+ * sesuai kebijakan autoplay browser mobile (termasuk iOS Safari).
+ */
+export function requestStartGiftMusic(): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  window.dispatchEvent(new Event(GIFT_MUSIC_START_EVENT));
+}
+
+export interface LibraryAutoStartState {
+  hasAutoStartAttempted: boolean;
+  hasUserControlled: boolean;
+  hasMediaError: boolean;
+  isAutoStarting: boolean;
+}
+
+export interface PlayableAudioLike {
+  paused: boolean;
+  play: () => Promise<void> | void;
+}
+
+/**
+ * Mencoba memulai pemutaran musik mode `library` satu kali secara sinkron.
+ * Gagal dengan tenang bila browser menolak autoplay atau audio bermasalah.
+ */
+export function triggerLibraryMusicAutoStart(
+  audioEl: PlayableAudioLike | null,
+  state: LibraryAutoStartState,
+  callbacks: {
+    onStarted: () => void;
+    onSilentFailure: () => void;
+  },
+): boolean {
+  if (
+    state.hasAutoStartAttempted ||
+    state.hasUserControlled ||
+    state.hasMediaError
+  ) {
+    return false;
+  }
+
+  state.hasAutoStartAttempted = true;
+  if (!audioEl || !audioEl.paused) {
+    return false;
+  }
+
+  state.isAutoStarting = true;
+  try {
+    const result = audioEl.play();
+    if (result && typeof result.then === "function") {
+      result.then(
+        () => {
+          state.isAutoStarting = false;
+          callbacks.onStarted();
+        },
+        () => {
+          state.isAutoStarting = false;
+          callbacks.onSilentFailure();
+        },
+      );
+    } else {
+      state.isAutoStarting = false;
+      callbacks.onStarted();
+    }
+    return true;
+  } catch {
+    state.isAutoStarting = false;
+    callbacks.onSilentFailure();
+    return false;
+  }
+}
+
 export interface MusicPlayerProps {
   music: GiftMusicConfig;
   musicTrack?: PublicMusicTrack | null;
@@ -47,12 +124,18 @@ export function MusicPlayer({ music, musicTrack }: MusicPlayerProps) {
 function LibraryMusicPlayer({ track }: { track: PublicMusicTrack }) {
   const theme = useGiftTheme();
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const hasMediaErrorRef = useRef(false);
+  const autoStartStateRef = useRef<LibraryAutoStartState>({
+    hasAutoStartAttempted: false,
+    hasUserControlled: false,
+    hasMediaError: false,
+    isAutoStarting: false,
+  });
   const [isPlaying, setIsPlaying] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    hasMediaErrorRef.current = false;
+    autoStartStateRef.current.hasMediaError = false;
+    autoStartStateRef.current.isAutoStarting = false;
     const audioEl = audioRef.current;
     return () => {
       if (audioEl) {
@@ -61,11 +144,34 @@ function LibraryMusicPlayer({ track }: { track: PublicMusicTrack }) {
     };
   }, [track.filePath]);
 
+  useEffect(() => {
+    const handleAutoStart = () => {
+      triggerLibraryMusicAutoStart(audioRef.current, autoStartStateRef.current, {
+        onStarted: () => {
+          setIsPlaying(true);
+          setStatusMessage(null);
+        },
+        onSilentFailure: () => {
+          setIsPlaying(false);
+        },
+      });
+    };
+
+    window.addEventListener(GIFT_MUSIC_START_EVENT, handleAutoStart);
+    return () => {
+      window.removeEventListener(GIFT_MUSIC_START_EVENT, handleAutoStart);
+    };
+  }, []);
+
   const handleTogglePlay = async () => {
     const audioEl = audioRef.current;
     if (!audioEl) {
       return;
     }
+
+    autoStartStateRef.current.hasUserControlled = true;
+    autoStartStateRef.current.hasAutoStartAttempted = true;
+    autoStartStateRef.current.isAutoStarting = false;
 
     if (isPlaying) {
       audioEl.pause();
@@ -80,7 +186,7 @@ function LibraryMusicPlayer({ track }: { track: PublicMusicTrack }) {
       setIsPlaying(true);
     } catch {
       setIsPlaying(false);
-      if (!hasMediaErrorRef.current && audioEl.error === null) {
+      if (!autoStartStateRef.current.hasMediaError && audioEl.error === null) {
         setStatusMessage("Ketuk sekali lagi untuk memutar musik.");
       } else {
         setStatusMessage("Lagu tidak dapat diputar saat ini.");
@@ -89,8 +195,12 @@ function LibraryMusicPlayer({ track }: { track: PublicMusicTrack }) {
   };
 
   const handleAudioError = () => {
-    hasMediaErrorRef.current = true;
+    autoStartStateRef.current.hasMediaError = true;
     setIsPlaying(false);
+    if (autoStartStateRef.current.isAutoStarting) {
+      autoStartStateRef.current.isAutoStarting = false;
+      return;
+    }
     setStatusMessage("Lagu tidak dapat diputar saat ini.");
   };
 
@@ -109,11 +219,14 @@ function LibraryMusicPlayer({ track }: { track: PublicMusicTrack }) {
         preload="none"
         loop
         onLoadedMetadata={() => {
-          hasMediaErrorRef.current = false;
+          autoStartStateRef.current.hasMediaError = false;
         }}
         onError={handleAudioError}
         onPause={() => setIsPlaying(false)}
-        onPlay={() => setIsPlaying(true)}
+        onPlay={() => {
+          autoStartStateRef.current.isAutoStarting = false;
+          setIsPlaying(true);
+        }}
       />
 
       {statusMessage ? (

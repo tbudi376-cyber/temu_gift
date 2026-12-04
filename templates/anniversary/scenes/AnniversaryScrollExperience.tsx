@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useReducedMotion } from "framer-motion";
+import { requestStartGiftMusic } from "@/components/gift/MusicPlayer";
 import { initAnniversaryScrollMotion } from "@/templates/anniversary/scroll-motion";
 import type { AnniversaryContent } from "@/templates/anniversary/schema";
 import type { ScrollExperienceProps } from "@/templates/types";
@@ -36,6 +37,7 @@ export function AnniversaryScrollExperience({
   }, []);
 
   const handleStartStory = useCallback(() => {
+    requestStartGiftMusic();
     setStage("story");
     onFirstSceneStart?.();
     if (typeof window !== "undefined") {

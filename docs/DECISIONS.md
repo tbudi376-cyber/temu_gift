@@ -217,7 +217,11 @@ Lingkungan uji live (1 Desember 2026):
 5. **Pustaka Musik, Aset Fiktif CC0/Orisinal, & Harmoni `DESIGN.md`**
    - **Keputusan:** Dua berkas MP3 instrumental orisinal CC0 buatan lokal (`public/music/hangat-senja.mp3` dan `public/music/langkah-manis.mp3`) serta enam ilustrasi SVG orisinal (`public/demo/anniversary-*.svg`, `public/demo/greeting-*.svg`) ditambahkan dan dicatat atribusinya di `docs/ASSETS.md`. `apps-script/src/sheets.ts` menambahkan `seedDefaultMusicTracks()` yang idempoten dan dibundel oleh `build.mjs` (`phase: 4`). `MusicPicker` memakai `<audio preload="none">` untuk pratinjau play/stop klik pengguna. `components/gift/GiftPrimitives.tsx` menyatukan 5 primitif lintas 3 template di bawah 5 preset `TEMPLATES.md` §4 yang terdokumentasi di `DESIGN.md`.
 
-### Ringkasan Verifikasi Lokal, Isolasi GSAP & Code Review Fase 4 (`3954f2c`)
+6. **Auto-Start Musik Latar Mode `library` pada Interaksi Pertama (Hasil Uji HP Fase 4, 4 Desember 2026)**
+   - **Konteks:** Dari uji manual di HP, mengetuk tombol pembuka cerita (`Mulai Cerita` pada `AnniversaryScrollExperience` maupun ketukan pertama `handleNext` pada `SceneRunner` untuk `birthday-story`/`greeting-lite`) sudah merupakan gesture eksplisit pengguna, namun musik mode `library` belum langsung mulai berputar sampai pengguna mengetuk pil `"Putar Musik"` di pojok kanan bawah.
+   - **Keputusan:** `components/gift/MusicPlayer.tsx` mengekspor helper sinkron `requestStartGiftMusic()` (event `GIFT_MUSIC_START_EVENT`) dan fungsi murni `triggerLibraryMusicAutoStart()`. Pemanggilan terjadi **langsung secara sinkron di dalam call-stack handler klik pengguna** (`AnniversaryScrollExperience.tsx` `handleStartStory` dan `SceneRunner.tsx` `handleNext` hanya saat `!hasInteractedRef.current`) agar kompatibel penuh dengan kebijakan autoplay iOS Safari/mobile. Auto-start hanya dicoba **satu kali** (ditandai `hasAutoStartAttempted`/`hasUserControlled` sehingga jeda manual tidak dinyalakan ulang oleh scene berikutnya), gagal dengan tenang bila ditolak kebijakan browser (`isAutoStarting` menekan status error agar tombol `"Putar Musik"` tetap bersih siap diklik), dan **tidak** berlaku untuk mode `embed` (Spotify/YouTube tetap manual).
+
+### Ringkasan Verifikasi Lokal, Isolasi GSAP & Code Review Fase 4 (`3954f2c` + Auto-Start Musik)
 
 - **Apps Script (`$HOME/.cache/temu_gift-exec/apps-script`):**
   - `npm run test`: **19 file / 347 tes LULUS**.
@@ -226,20 +230,20 @@ Lingkungan uji live (1 Desember 2026):
 - **Frontend (`$HOME/.cache/temu_gift-exec`):**
   - `npm run lint` (`eslint`): **LULUS (0 error)**.
   - `npx tsc --noEmit`: **LULUS (0 error)**.
-  - `npm run test`: **11 file / 110 tes LULUS** (termasuk `anniversary-schema`, `greeting-lite-schema`, `order-schema`, `template-form-adapter`, `template-registry`).
+  - `npm run test`: **12 file / 117 tes LULUS** (termasuk `music-player-autostart`, `anniversary-schema`, `greeting-lite-schema`, `order-schema`, `template-form-adapter`, `template-registry`).
   - `NEXT_TEST_WASM_DIR="$HOME/.cache/temu_gift-exec/node_modules/@next/swc-wasm-nodejs" npx next build --webpack`: **LULUS (14/14 rute statis)** (`/`, `/_not-found`, `/demo/{birthday-story,anniversary,greeting-lite}`, `/pesan/{birthday-story,anniversary,greeting-lite,sukses}`, `/g`, `/preview`, `/kelola`, `/lacak`).
 - **Bukti Isolasi Chunk GSAP & Sanitasi (`out/`):**
-  - Keempat chunk GSAP/ScrollTrigger yang dihasilkan (`18.13da9d40760a09c0.js` [43.439 B], `422.3828f6defaadf4dc.js` [22.706 B], `911.3f3c12bdca9e18cf.js` [19.438 B], `c15bf2b0.2b185887a6abf7ca.js` [52.272 B]) seluruhnya dimuat secara asinkron/dinamis.
+  - Keempat chunk GSAP/ScrollTrigger yang dihasilkan (`18.13da9d40760a09c0.js`, `422.05c25bc133eedbd6.js`, `911.3f3c12bdca9e18cf.js`, `c15bf2b0.2b185887a6abf7ca.js`) seluruhnya dimuat secara asinkron/dinamis.
   - Tidak ada satu pun `<script src=...>` maupun teks inline GSAP pada `out/demo/birthday-story.html`, `out/demo/greeting-lite.html`, `out/pesan/birthday-story.html`, dan `out/pesan/greeting-lite.html` (`loadedGsapChunks=[]`, `inlineGsapMention=false`), dan impor statis `gsap` di kode sumber berjumlah **0**.
   - Invarian sanitasi: `0` CDN pada kode sumber (`app/`, `components/`, `templates/`, `lib/`), `0` `dangerouslySetInnerHTML`, `0` rahasia (`ADMIN_SECRET`, `HMAC_SECRET`, `TURNSTILE_SECRET`) di `out/`, dan `0` `@next/swc-wasm-nodejs` di `package.json` root (string internal `cdn.jsdelivr.net` di dalam paket npm `browser-image-compression` tidak pernah dipanggil karena `lib/image.ts` menetapkan `useWebWorker: false`).
 - **Code Review Cabang (`5aae807..3954f2c`):**
   - Whole-branch review: **Approved / Ready to finalize Fase 4** (0 Critical, 0 Important; 7 temuan Minor non-blocking dicatat untuk kebersihan pasca-fase).
 - **Deploy Live & Uji Smoke Test Fase 4 (`@11` & Cloudflare Pages `fase-4`, 3–4 Desember 2026):** **LULUS**.
   - **Backend API:** Google Apps Script Web App deployment **`@11`** (`AKfycbwDRdAlGgAmqfkFzDdbgUNAv2mrw-nYg3nU0wDeHciFQdciADtZejxcteCdoCMWbMIa` — *Fase 4 - Template Anniversary, Greeting Lite, Tema/Motion & Musik*).
-  - **Frontend Preview:** `https://fase-4.temu-waktu-gift-spike.pages.dev` (`https://9fe72cbf.temu-waktu-gift-spike.pages.dev`, Cloudflare Pages, `--branch fase-4`), dibangun ulang dengan `NEXT_PUBLIC_API_URL` mengarah ke `@11` (`4` kecocokan ID `@11` di `out/`, `0` ID `@10`, `0` rahasia, isolasi chunk GSAP tetap lulus).
-  - **Belum Dijalankan (Uji Pemilik):** Pemanggilan `seedDefaultMusicTracks()` di Apps Script Editor untuk mengisi 2 lagu default ke tab `Music`, serta inspeksi visual/sentuh/audio langsung di HP nyata lintas 5 preset × 3 motion style.
+  - **Frontend Preview:** `https://fase-4.temu-waktu-gift-spike.pages.dev` (`https://589f62b3.temu-waktu-gift-spike.pages.dev`, Cloudflare Pages, `--branch fase-4`; deploy awal sebelum perbaikan auto-start: `9fe72cbf`), dibangun ulang dengan `NEXT_PUBLIC_API_URL` mengarah ke `@11` (`4` kecocokan ID `@11` di `out/`, `0` ID `@10`, `0` rahasia, isolasi chunk GSAP tetap lulus).
+  - **Belum Dijalankan (Uji Pemilik):** Pemanggilan `seedDefaultMusicTracks()` di Apps Script Editor untuk mengisi 2 lagu default ke tab `Music`, serta uji ulang langsung di HP nyata untuk memverifikasi auto-start musik mode `library` bersama 5 preset × 3 motion style.
 
 | Uji Live | Hasil | Bukti & Catatan Terukur |
 |---|---|---|
 | **`GET/POST ping` & `getPublicConfig` (`@11`)** | **LULUS** | `GET ping`: `2.072s` (`HTTP 200`, `phase: 4`); `POST ping`: `2.523s` (`HTTP 200`, `phase: 4`); `getPublicConfig`: `2.102s` (`HTTP 200`, `priceIdr: 35000`, `termsVersion: "v1"`, 3 template `birthday-story`, `anniversary`, `greeting-lite`, `musicTracks: []` sebelum `seedDefaultMusicTracks()`). |
-| **Cloudflare Pages Preview (`fase-4`)** | **LULUS (`HTTP/2 200`)** | `/`, `/demo/anniversary`, `/demo/greeting-lite`, `/demo/birthday-story`, `/pesan/anniversary`, `/pesan/greeting-lite`, `/music/hangat-senja.mp3` (`audio/mpeg`), `/music/langkah-manis.mp3` (`audio/mpeg`), dan `/g/demo-sari-bimo` seluruhnya mengembalikan `HTTP/2 200`, `x-frame-options: DENY`, CSP `frame-ancestors 'none'; object-src 'none'`, dan `x-robots-tag: noindex, nofollow` pada rute `/pesan/*` dan `/g/*`. |
+| **Cloudflare Pages Preview (`fase-4`, `589f62b3`)** | **LULUS (`HTTP/2 200`)** | `/demo/anniversary`, `/demo/greeting-lite`, `/demo/birthday-story`, `/music/hangat-senja.mp3` (`audio/mpeg`) mengembalikan `HTTP/2 200` dengan `x-frame-options: DENY`, CSP `frame-ancestors 'none'; object-src 'none'` (serta pada `9fe72cbf`: `/`, `/pesan/anniversary`, `/pesan/greeting-lite`, `/music/langkah-manis.mp3`, `/g/demo-sari-bimo` seluruhnya `HTTP/2 200` + `x-robots-tag: noindex, nofollow`). |
