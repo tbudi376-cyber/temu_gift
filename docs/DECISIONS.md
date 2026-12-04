@@ -234,4 +234,12 @@ Lingkungan uji live (1 Desember 2026):
   - Invarian sanitasi: `0` CDN pada kode sumber (`app/`, `components/`, `templates/`, `lib/`), `0` `dangerouslySetInnerHTML`, `0` rahasia (`ADMIN_SECRET`, `HMAC_SECRET`, `TURNSTILE_SECRET`) di `out/`, dan `0` `@next/swc-wasm-nodejs` di `package.json` root (string internal `cdn.jsdelivr.net` di dalam paket npm `browser-image-compression` tidak pernah dipanggil karena `lib/image.ts` menetapkan `useWebWorker: false`).
 - **Code Review Cabang (`5aae807..3954f2c`):**
   - Whole-branch review: **Approved / Ready to finalize Fase 4** (0 Critical, 0 Important; 7 temuan Minor non-blocking dicatat untuk kebersihan pasca-fase).
-- **Belum Dijalankan:** `clasp push` + pemanggilan `seedDefaultMusicTracks()` di Google Sheet live, serta inspeksi visual browser/ponsel nyata lintas 5 preset × 3 motion style (menunggu konfirmasi pemilik sebelum deploy).
+- **Deploy Live & Uji Smoke Test Fase 4 (`@11` & Cloudflare Pages `fase-4`, 3–4 Desember 2026):** **LULUS**.
+  - **Backend API:** Google Apps Script Web App deployment **`@11`** (`AKfycbwDRdAlGgAmqfkFzDdbgUNAv2mrw-nYg3nU0wDeHciFQdciADtZejxcteCdoCMWbMIa` — *Fase 4 - Template Anniversary, Greeting Lite, Tema/Motion & Musik*).
+  - **Frontend Preview:** `https://fase-4.temu-waktu-gift-spike.pages.dev` (`https://9fe72cbf.temu-waktu-gift-spike.pages.dev`, Cloudflare Pages, `--branch fase-4`), dibangun ulang dengan `NEXT_PUBLIC_API_URL` mengarah ke `@11` (`4` kecocokan ID `@11` di `out/`, `0` ID `@10`, `0` rahasia, isolasi chunk GSAP tetap lulus).
+  - **Belum Dijalankan (Uji Pemilik):** Pemanggilan `seedDefaultMusicTracks()` di Apps Script Editor untuk mengisi 2 lagu default ke tab `Music`, serta inspeksi visual/sentuh/audio langsung di HP nyata lintas 5 preset × 3 motion style.
+
+| Uji Live | Hasil | Bukti & Catatan Terukur |
+|---|---|---|
+| **`GET/POST ping` & `getPublicConfig` (`@11`)** | **LULUS** | `GET ping`: `2.072s` (`HTTP 200`, `phase: 4`); `POST ping`: `2.523s` (`HTTP 200`, `phase: 4`); `getPublicConfig`: `2.102s` (`HTTP 200`, `priceIdr: 35000`, `termsVersion: "v1"`, 3 template `birthday-story`, `anniversary`, `greeting-lite`, `musicTracks: []` sebelum `seedDefaultMusicTracks()`). |
+| **Cloudflare Pages Preview (`fase-4`)** | **LULUS (`HTTP/2 200`)** | `/`, `/demo/anniversary`, `/demo/greeting-lite`, `/demo/birthday-story`, `/pesan/anniversary`, `/pesan/greeting-lite`, `/music/hangat-senja.mp3` (`audio/mpeg`), `/music/langkah-manis.mp3` (`audio/mpeg`), dan `/g/demo-sari-bimo` seluruhnya mengembalikan `HTTP/2 200`, `x-frame-options: DENY`, CSP `frame-ancestors 'none'; object-src 'none'`, dan `x-robots-tag: noindex, nofollow` pada rute `/pesan/*` dan `/g/*`. |

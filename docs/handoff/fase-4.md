@@ -1,9 +1,11 @@
 # Handoff Fase 4 — Template Anniversary & Greeting Lite, Tema/Motion Lengkap, & Library Musik
 
-**Tanggal:** 3 Desember 2026
-**Cabang:** `fase-4` (basis: `master` @ `5aae807a`)
+**Tanggal:** 3–4 Desember 2026
+**Cabang:** `fase-4` (basis: `master` @ `5aae807a`, dipertahankan sesuai Opsi 3)
 **Status Code Review:** **Approved** (`5aae807..3954f2c`, 0 Critical, 0 Important)
-**Status Deploy Apps Script:** **Belum dijalankan** (`clasp push` menunggu konfirmasi pemilik)
+**Status Deploy Live:**
+- **Apps Script Web App:** **`@11`** (`AKfycbwDRdAlGgAmqfkFzDdbgUNAv2mrw-nYg3nU0wDeHciFQdciADtZejxcteCdoCMWbMIa`, `phase: 4`)
+- **Cloudflare Pages Preview:** `https://fase-4.temu-waktu-gift-spike.pages.dev` (`https://9fe72cbf.temu-waktu-gift-spike.pages.dev`)
 
 ---
 
@@ -43,7 +45,8 @@
 - `1feafd7` — `feat(template): add lightweight greeting-lite template with occasion-aware effects and 4-photo cap`
 - `0cf8095` — `feat(ui): register all 3 templates, generalize DynamicForm, and polish MusicPicker/MusicPlayer`
 - `3954f2c` — `polish(ui): harmonize 3 templates with DESIGN.md presets and impeccable audit`
-- Plus commit dokumentasi akhir (`docs/plans/fase-4.md`, `DESIGN.md`, `docs/DECISIONS.md`, `docs/handoff/fase-4.md`).
+- `4fd52eb` — `docs(fase-4): add plan, decisions, design alignment note, and handoff`
+- Plus commit pembaruan hasil deploy live `@11` & Cloudflare Pages preview `fase-4` di `docs/DECISIONS.md` dan `docs/handoff/fase-4.md`.
 
 ---
 
@@ -61,16 +64,18 @@
 | Isolasi chunk GSAP (`out/`) | **LULUS** | Chunk GSAP (`18`, `422`, `911`, `c15bf2b0`) bersifat async-only; **0** kemunculan di `out/demo/{birthday-story,greeting-lite}.html` dan `out/pesan/{birthday-story,greeting-lite}.html`; **0** impor statis `gsap` di sumber |
 | Invarian Sanitasi (`out/` & sumber) | **LULUS** | `0` CDN di kode sumber, `0` `dangerouslySetInnerHTML`, `0` rahasia (`ADMIN_SECRET`/`HMAC_SECRET`/`TURNSTILE_SECRET`) di `out/`, `0` `@next/swc-wasm-nodejs` di `package.json` |
 | Whole-branch Code Review | **Approved** | `5aae807..3954f2c`: 0 Critical, 0 Important, 7 Minor non-blocking |
+| Deploy Apps Script `@11` & Smoke Test | **LULUS** | `clasp push --force` + `clasp deploy @11` (`AKfycbwDRdAlGgAmqfkFzDdbgUNAv2mrw-nYg3nU0wDeHciFQdciADtZejxcteCdoCMWbMIa`), `GET/POST ping` (`phase: 4`), `getPublicConfig` (`3` template aktif, `musicTracks: []` sebelum seed) |
+| Build `out/` (`NEXT_PUBLIC_API_URL` `@11`) | **LULUS** | `4` kecocokan ID `@11`, `0` ID `@10`, `23` berkas terverifikasi, isolasi chunk GSAP tetap lulus |
+| Cloudflare Pages Preview (`fase-4`) | **LULUS (`HTTP/2 200`)** | `https://fase-4.temu-waktu-gift-spike.pages.dev` (`9fe72cbf`); `/`, `/demo/*`, `/pesan/*`, `/music/*.mp3` (`audio/mpeg`), `/g/demo-sari-bimo` mengembalikan `HTTP/2 200`, `DENY`, CSP `frame-ancestors 'none'`, dan `noindex, nofollow` pada `/pesan/*` & `/g/*` |
 
 ---
 
 ## 4. Belum Diuji & Catatan Tindak Lanjut
 
-1. **Deploy Apps Script (`clasp push`) & Seed Lagu Live:**
-   - Jalankan `clasp push` (dan buat deployment Web App baru bila mengganti `@10`) **hanya setelah konfirmasi pemilik**.
-   - Setelah push ke Apps Script, jalankan **`seedDefaultMusicTracks()`** di Apps Script Editor agar tab `Music` di Google Sheet berisi `tw-hangat-senja` dan `tw-langkah-manis` (dan tunggu maksimal 5 menit TTL cache `public_config_v1` bila sebelumnya sudah memanggil `getPublicConfig`).
-2. **Uji Visual Browser & Perangkat Sentuh Nyata:**
-   - Belum ada uji render Playwright/device nyata untuk 3 template × 5 preset tema × 3 gaya gerak (`calm`, `playful`, `cinematic`), uji sentuh arena tombol "Tidak" pada HP 360px, serta pemutaran audio nyata di Safari/Chrome mobile.
+1. **Seed Lagu Default di Google Sheet Live:**
+   - Buka Apps Script Editor dari Google Sheet database (**Ekstensi > Apps Script**), jalankan fungsi **`seedDefaultMusicTracks()`** satu kali agar tab `Music` terisi `tw-hangat-senja` dan `tw-langkah-manis` (pastikan header baris 1 tab `Music` sudah ada dari `setupDatabase()`, dan tunggu maksimal 5 menit TTL cache `public_config_v1` agar daftar lagu muncul di `getPublicConfig` / `/pesan/*`).
+2. **Uji Visual Browser & Perangkat Sentuh Nyata di HP (`fase-4.temu-waktu-gift-spike.pages.dev`):**
+   - Uji langsung `/demo/anniversary`, `/demo/greeting-lite`, `/pesan/anniversary`, `/pesan/greeting-lite`, serta pratinjau/pemutar musik pada Android Chrome, WhatsApp in-app browser, & iOS Safari lintas 5 preset tema × 3 gaya gerak (`calm`, `playful`, `cinematic`), termasuk sentuh tombol "Tidak" pada 360px.
 3. **Temuan Minor Non-Blocking (opsional untuk dirapikan bila sempat di Fase 5):**
    - Fallback `"Menulis catatan..."` (`LetterSection.tsx:160-177`) & `"Menulis pesan..."` (`MessageScene.tsx:129-144`) tidak pernah tercapai saat teks tidak kosong.
    - `apps-script/src/core/gift-validation.ts` (`:713-780, 1097-1147, 1248-1297`) dapat diekstrak ke helper pembungkus envelope bersama seperti `validateDraftCommonEnvelope`.
