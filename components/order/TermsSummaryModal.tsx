@@ -144,7 +144,7 @@ export function TermsSummaryModal({
             type="button"
             onClick={onClose}
             aria-label="Tutup ringkasan syarat dan privasi"
-            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border border-[var(--muted)]/70 bg-[var(--bg)] text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[var(--muted)]/70 bg-[var(--bg)] text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -152,7 +152,7 @@ export function TermsSummaryModal({
 
         <div
           id={descriptionId}
-          className="flex-1 space-y-5 overflow-y-auto px-5 py-4 text-sm leading-relaxed text-[var(--text)]"
+          className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4 text-sm leading-relaxed text-[var(--text)]"
         >
           <section aria-labelledby={`${titleId}-tos`} className="space-y-2">
             <h3
@@ -215,7 +215,7 @@ export function TermsSummaryModal({
               href="/syarat"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[var(--muted)]/70 bg-[var(--bg)] px-3.5 py-2 text-xs font-medium text-[var(--primary)] underline underline-offset-4 transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[var(--muted)]/70 bg-[var(--bg)] px-3.5 py-2 text-xs font-medium text-[var(--primary)] underline underline-offset-4 transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
             >
               <span>Baca Draf Syarat Layanan</span>
               <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -224,7 +224,7 @@ export function TermsSummaryModal({
               href="/privasi"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[var(--muted)]/70 bg-[var(--bg)] px-3.5 py-2 text-xs font-medium text-[var(--primary)] underline underline-offset-4 transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[var(--muted)]/70 bg-[var(--bg)] px-3.5 py-2 text-xs font-medium text-[var(--primary)] underline underline-offset-4 transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
             >
               <span>Baca Draf Kebijakan Privasi</span>
               <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -236,7 +236,7 @@ export function TermsSummaryModal({
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex min-h-[48px] w-full items-center justify-center rounded-xl bg-[var(--primary)] px-5 py-3 text-base font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+            className="inline-flex min-h-[48px] w-full cursor-pointer items-center justify-center rounded-xl bg-[var(--primary)] px-5 py-3 text-base font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
           >
             Saya Mengerti
           </button>

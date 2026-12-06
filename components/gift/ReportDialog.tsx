@@ -45,6 +45,7 @@ export interface ReportDialogProps {
  */
 export function ReportDialog({ publicId }: ReportDialogProps) {
   const theme = useGiftTheme();
+  const dialogId = useId();
   const titleId = useId();
   const descriptionId = useId();
   const noteId = useId();
@@ -52,6 +53,7 @@ export function ReportDialog({ publicId }: ReportDialogProps) {
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const doneCloseButtonRef = useRef<HTMLButtonElement | null>(null);
 
   const [isOpen, setIsOpen] = useState(false);
   const [selectedReason, setSelectedReason] = useState<ReportReason | "">("");
@@ -148,6 +150,12 @@ export function ReportDialog({ publicId }: ReportDialogProps) {
     };
   }, [isOpen]);
 
+  useEffect(() => {
+    if (isOpen && submittedReport) {
+      doneCloseButtonRef.current?.focus();
+    }
+  }, [isOpen, submittedReport]);
+
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (isSubmitting) {
@@ -227,6 +235,9 @@ export function ReportDialog({ publicId }: ReportDialogProps) {
   const dialogToneClass = theme.preset.isDark
     ? "border-[var(--muted)]/45 shadow-lg shadow-black/40"
     : "border-[var(--border)] shadow-xl";
+  const triggerToneClass = theme.preset.isDark
+    ? "border-[var(--muted)]/45"
+    : "border-[var(--border)]";
 
   return (
     <>
@@ -235,7 +246,11 @@ export function ReportDialog({ publicId }: ReportDialogProps) {
         onClick={handleOpen}
         aria-haspopup="dialog"
         aria-expanded={isOpen}
-        className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-4 z-30 inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[var(--bg)]/85 px-2.5 py-2 text-xs text-[var(--muted)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
+        aria-controls={isOpen ? dialogId : undefined}
+        className={[
+          "fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-4 z-30 inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full border bg-[var(--bg)]/95 px-2.5 py-2 text-xs text-[var(--muted)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none",
+          triggerToneClass,
+        ].join(" ")}
       >
         <Flag className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         <span>Laporkan</span>
@@ -245,13 +260,14 @@ export function ReportDialog({ publicId }: ReportDialogProps) {
         <div
           className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4"
           onClick={(event) => {
-            if (event.target === event.currentTarget) {
+            if (event.target === event.currentTarget && !isSubmitting) {
               handleClose();
             }
           }}
         >
           <div
             ref={dialogRef}
+            id={dialogId}
             role="dialog"
             aria-modal="true"
             aria-labelledby={titleId}
@@ -284,14 +300,17 @@ export function ReportDialog({ publicId }: ReportDialogProps) {
                 type="button"
                 onClick={handleClose}
                 aria-label="Tutup dialog laporan"
-                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border border-[var(--muted)]/70 bg-[var(--bg)] text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
+                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[var(--muted)]/70 bg-[var(--bg)] text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </header>
 
             {submittedReport ? (
-              <div className="space-y-5 overflow-y-auto px-5 py-6">
+              <div
+                role="status"
+                className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-6"
+              >
                 <div className="flex flex-col items-center text-center">
                   <span
                     aria-hidden="true"
@@ -316,9 +335,10 @@ export function ReportDialog({ publicId }: ReportDialogProps) {
 
                 <div className="pb-[max(0.25rem,env(safe-area-inset-bottom))]">
                   <button
+                    ref={doneCloseButtonRef}
                     type="button"
                     onClick={handleClose}
-                    className="inline-flex min-h-[48px] w-full items-center justify-center rounded-xl bg-[var(--primary)] px-5 py-3 text-base font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
+                    className="inline-flex min-h-[48px] w-full cursor-pointer items-center justify-center rounded-xl bg-[var(--primary)] px-5 py-3 text-base font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
                   >
                     Tutup
                   </button>
@@ -330,7 +350,7 @@ export function ReportDialog({ publicId }: ReportDialogProps) {
                   void handleSubmit(event);
                 }}
                 noValidate
-                className="flex flex-1 flex-col overflow-hidden"
+                className="flex min-h-0 flex-1 flex-col overflow-hidden"
               >
                 {/* Field honeypot anti-spam tersembunyi */}
                 <div aria-hidden="true" className="sr-only">
@@ -346,7 +366,7 @@ export function ReportDialog({ publicId }: ReportDialogProps) {
                   />
                 </div>
 
-                <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+                <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
                   {errorMessage ? (
                     <div
                       role="alert"
@@ -356,7 +376,9 @@ export function ReportDialog({ publicId }: ReportDialogProps) {
                         className="mt-0.5 h-4 w-4 shrink-0 text-[var(--primary)]"
                         aria-hidden="true"
                       />
-                      <span>{errorMessage}</span>
+                      <span className="min-w-0 break-words leading-relaxed">
+                        {errorMessage}
+                      </span>
                     </div>
                   ) : null}
 
@@ -403,7 +425,7 @@ export function ReportDialog({ publicId }: ReportDialogProps) {
                       >
                         Catatan tambahan (opsional)
                       </label>
-                      <span className="text-xs text-[var(--muted)]">
+                      <span className="text-xs tabular-nums text-[var(--muted)]">
                         {note.length}/{MAX_REPORT_NOTE_LENGTH}
                       </span>
                     </div>
@@ -440,7 +462,7 @@ export function ReportDialog({ publicId }: ReportDialogProps) {
                     type="button"
                     onClick={handleClose}
                     disabled={isSubmitting}
-                    className="inline-flex min-h-[48px] items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--bg)] px-4 py-2.5 text-base font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
+                    className="inline-flex min-h-[48px] cursor-pointer items-center justify-center rounded-xl border border-[var(--muted)]/70 bg-[var(--bg)] px-4 py-2.5 text-base font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
                   >
                     Batal
                   </button>
@@ -448,7 +470,7 @@ export function ReportDialog({ publicId }: ReportDialogProps) {
                     type="submit"
                     disabled={isSubmitting}
                     aria-busy={isSubmitting}
-                    className="inline-flex min-h-[48px] items-center justify-center rounded-xl bg-[var(--primary)] px-5 py-2.5 text-base font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
+                    className="inline-flex min-h-[48px] cursor-pointer items-center justify-center rounded-xl bg-[var(--primary)] px-5 py-2.5 text-base font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
                   >
                     {isSubmitting ? "Mengirim..." : "Kirim Laporan"}
                   </button>

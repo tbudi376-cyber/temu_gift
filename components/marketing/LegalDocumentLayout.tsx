@@ -31,12 +31,13 @@ export function LegalDocumentLayout({
 
           <main
             id="konten-utama"
-            className="mx-auto w-full max-w-3xl flex-1 px-4 py-8 sm:px-6 sm:py-12"
+            tabIndex={-1}
+            className="mx-auto w-full max-w-3xl flex-1 scroll-mt-20 px-4 py-8 focus:outline-none sm:px-6 sm:py-12"
           >
             <div className="mb-6">
               <Link
                 href="/"
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl px-1 text-sm font-medium text-[var(--primary)] underline underline-offset-4 transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                className="-mx-1 inline-flex min-h-[44px] items-center gap-2 rounded-xl px-1 text-sm font-medium text-[var(--primary)] underline underline-offset-4 transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
               >
                 <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>Kembali ke Beranda</span>
@@ -47,7 +48,7 @@ export function LegalDocumentLayout({
               <h1 className="font-serif text-3xl font-semibold leading-tight text-[var(--text)] sm:text-4xl">
                 {title}
               </h1>
-              <p className="text-base leading-relaxed text-[var(--muted)]">
+              <p className="max-w-[65ch] text-base leading-relaxed text-[var(--muted)]">
                 {subtitle}
               </p>
             </header>
@@ -102,8 +103,8 @@ export function LegalDocumentLayout({
               </Link>
             </nav>
 
-            <article className="mt-6 space-y-7 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 text-base leading-relaxed text-[var(--text)] sm:p-9">
-              {children}
+            <article className="mt-6 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 text-base leading-relaxed text-[var(--text)] break-words sm:p-9">
+              <div className="max-w-[65ch] space-y-7">{children}</div>
             </article>
           </main>
 

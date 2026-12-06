@@ -258,7 +258,7 @@ export function TurnstileWidget({
               className="mt-0.5 h-4 w-4 shrink-0 text-[var(--primary)]"
               aria-hidden="true"
             />
-            <span className="leading-relaxed">{loadError}</span>
+            <span className="min-w-0 break-words leading-relaxed">{loadError}</span>
           </div>
           <button
             type="button"
@@ -266,7 +266,7 @@ export function TurnstileWidget({
               setLoadError(null);
               setReloadAttempt((n) => n + 1);
             }}
-            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[var(--muted)]/70 bg-[var(--surface)] px-4 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
+            className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-xl border border-[var(--muted)]/70 bg-[var(--surface)] px-4 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
           >
             <RefreshCw className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>Muat Ulang Verifikasi</span>

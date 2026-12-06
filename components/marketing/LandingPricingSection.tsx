@@ -16,7 +16,10 @@ import { formatRupiah } from "@/lib/order-schema";
 export function LandingPricingSection() {
   const { status, config, reload } = usePublicConfig();
   const hasValidPrice =
-    status === "ready" && config !== null && config.priceIdr > 0;
+    status === "ready" &&
+    config !== null &&
+    Number.isFinite(config.priceIdr) &&
+    config.priceIdr > 0;
   const graceDays =
     config && Number.isFinite(config.graceDays) && config.graceDays >= 0
       ? Math.round(config.graceDays)
@@ -26,7 +29,7 @@ export function LandingPricingSection() {
     <section
       id="harga"
       aria-labelledby="harga-heading"
-      className="mx-auto w-full max-w-5xl px-4 py-12 sm:px-6 sm:py-16"
+      className="scroll-mt-20 mx-auto w-full max-w-5xl px-4 py-12 sm:px-6 sm:py-16"
     >
       <div className="mx-auto max-w-2xl text-center">
         <p className="text-sm font-medium text-[var(--primary)]">
@@ -86,7 +89,7 @@ export function LandingPricingSection() {
               <button
                 type="button"
                 onClick={reload}
-                className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-[var(--muted)]/70 bg-[var(--bg)] px-4 py-2.5 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
+                className="inline-flex min-h-[48px] cursor-pointer items-center justify-center gap-2 rounded-xl border border-[var(--muted)]/70 bg-[var(--bg)] px-4 py-2.5 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
               >
                 <RefreshCw className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>Muat Ulang Harga</span>
@@ -107,15 +110,15 @@ export function LandingPricingSection() {
           ))}
         </ul>
 
-        <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
           <Link
             href="/#template"
-            className="inline-flex min-h-[48px] items-center justify-center rounded-xl bg-[var(--primary)] px-6 py-3 text-base font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
+            className="inline-flex min-h-[48px] shrink-0 items-center justify-center whitespace-nowrap rounded-xl bg-[var(--primary)] px-6 py-3 text-base font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
           >
             Pilih Template Sekarang
           </Link>
 
-          <p className="text-xs leading-relaxed text-[var(--muted)]">
+          <p className="max-w-xs text-xs leading-relaxed text-[var(--muted)] sm:text-right">
             Pembayaran manual via QRIS atau transfer setelah preview selesai
             diperiksa.
           </p>

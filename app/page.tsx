@@ -76,7 +76,7 @@ export default function HomePage() {
         <div className="flex min-h-[100dvh] flex-col">
           <SiteHeader />
 
-          <main id="konten-utama" className="flex-1">
+          <main id="konten-utama" tabIndex={-1} className="flex-1 scroll-mt-20 focus:outline-none">
             <section
               aria-labelledby="hero-heading"
               className="mx-auto w-full max-w-5xl px-4 pt-8 pb-12 sm:px-6 sm:pt-14 sm:pb-16"
@@ -169,7 +169,7 @@ export default function HomePage() {
             <section
               id="cara-kerja"
               aria-labelledby="cara-kerja-heading"
-              className="border-y border-[var(--border)] bg-[var(--surface)]/75 py-12 sm:py-16"
+              className="scroll-mt-20 border-y border-[var(--border)] bg-[var(--surface)]/75 py-12 sm:py-16"
             >
               <div className="mx-auto w-full max-w-5xl px-4 sm:px-6">
                 <div className="max-w-2xl">
@@ -215,7 +215,7 @@ export default function HomePage() {
             <section
               id="template"
               aria-labelledby="template-heading"
-              className="mx-auto w-full max-w-5xl px-4 py-12 sm:px-6 sm:py-16"
+              className="scroll-mt-20 mx-auto w-full max-w-5xl px-4 py-12 sm:px-6 sm:py-16"
             >
               <div className="max-w-2xl">
                 <p className="text-sm font-medium text-[var(--primary)]">
@@ -275,13 +275,13 @@ export default function HomePage() {
                       <div className="mt-auto grid grid-cols-1 gap-2.5 pt-6 sm:grid-cols-2">
                         <Link
                           href={`/demo/${template.id}`}
-                          className="inline-flex min-h-[48px] items-center justify-center rounded-xl border border-[var(--muted)]/70 bg-[var(--bg)] px-4 py-2.5 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
+                          className="inline-flex min-h-[48px] items-center justify-center whitespace-nowrap rounded-xl border border-[var(--muted)]/70 bg-[var(--bg)] px-3 py-2.5 text-center text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
                         >
                           Lihat Demo
                         </Link>
                         <Link
                           href={`/pesan/${template.id}`}
-                          className="inline-flex min-h-[48px] items-center justify-center rounded-xl bg-[var(--primary)] px-4 py-2.5 text-sm font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
+                          className="inline-flex min-h-[48px] items-center justify-center whitespace-nowrap rounded-xl bg-[var(--primary)] px-3 py-2.5 text-center text-sm font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
                         >
                           Buat Sekarang
                         </Link>
@@ -297,7 +297,7 @@ export default function HomePage() {
             <section
               id="faq"
               aria-labelledby="faq-heading"
-              className="border-t border-[var(--border)] py-12 sm:py-16"
+              className="scroll-mt-20 border-t border-[var(--border)] py-12 sm:py-16"
             >
               <div className="mx-auto w-full max-w-5xl px-4 sm:px-6">
                 <div className="grid gap-8 lg:grid-cols-12 lg:gap-10">
@@ -318,7 +318,7 @@ export default function HomePage() {
                     <div className="pt-1">
                       <Link
                         href="/lacak"
-                        className="inline-flex min-h-[44px] items-center text-sm font-medium text-[var(--primary)] underline underline-offset-4 transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                        className="-mx-1 inline-flex min-h-[44px] items-center rounded-lg px-1 text-sm font-medium text-[var(--primary)] underline underline-offset-4 transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
                       >
                         Lacak Status Order
                       </Link>
@@ -331,7 +331,7 @@ export default function HomePage() {
                         key={faq.question}
                         className="group border-b border-[var(--border)] py-1 first:border-t"
                       >
-                        <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-4 py-3.5 text-left text-base font-medium text-[var(--text)] transition-colors hover:text-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] [&::-webkit-details-marker]:hidden motion-reduce:transition-none">
+                        <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-4 rounded-lg py-3.5 text-left text-base font-medium text-[var(--text)] transition-colors hover:text-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] [&::-webkit-details-marker]:hidden motion-reduce:transition-none">
                           <span>{faq.question}</span>
                           <ChevronDown
                             className="h-4 w-4 shrink-0 text-[var(--muted)] transition-transform duration-200 group-open:rotate-180 motion-reduce:transition-none"

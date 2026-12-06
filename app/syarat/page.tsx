@@ -214,7 +214,7 @@ export default function SyaratPage() {
         <div>
           <Link
             href="/privasi"
-            className="inline-flex min-h-[44px] items-center font-medium text-[var(--primary)] underline underline-offset-4 hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+            className="-mx-1 inline-flex min-h-[44px] items-center rounded-lg px-1 font-medium text-[var(--primary)] underline underline-offset-4 transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
           >
             Baca Kebijakan Privasi (Draf)
           </Link>

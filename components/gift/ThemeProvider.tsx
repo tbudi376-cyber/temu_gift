@@ -52,7 +52,7 @@ export function ThemeProvider({
         data-theme={resolved.preset.id}
         data-motion={resolved.motion}
         className={[
-          "min-h-[100dvh] overflow-x-clip bg-[var(--bg)] text-[var(--text)] transition-colors duration-300 selection:bg-[var(--primary)] selection:text-[var(--on-primary)]",
+          "min-h-[100dvh] overflow-x-clip bg-[var(--bg)] text-[var(--text)] transition-colors duration-300 motion-reduce:transition-none selection:bg-[var(--primary)] selection:text-[var(--on-primary)]",
           className,
         ]
           .filter(Boolean)

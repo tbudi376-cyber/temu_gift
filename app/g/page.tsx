@@ -242,7 +242,10 @@ function GiftStatusScreen({
 
   return (
     <main className="mx-auto flex min-h-[100dvh] w-full max-w-xl flex-col items-center justify-center px-5 py-10 text-center">
-      <section className="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-8">
+      <section
+        role={icon === "error" ? "alert" : "status"}
+        className="w-full max-w-md min-w-0 break-words rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-8"
+      >
         <div
           aria-hidden="true"
           className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--bg)] text-[var(--primary)]"
@@ -253,16 +256,16 @@ function GiftStatusScreen({
         <h1 className="font-serif text-2xl font-semibold leading-snug text-[var(--text)]">
           {title}
         </h1>
-        <p className="mt-3 text-base leading-relaxed text-[var(--muted)]">
+        <p className="mt-3 break-words text-base leading-relaxed text-[var(--muted)]">
           {description}
         </p>
 
-        <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-center">
+        <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:justify-center">
           {onRetry ? (
             <button
               type="button"
               onClick={onRetry}
-              className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-5 py-2.5 text-base font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
+              className="inline-flex min-h-[48px] cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-5 py-2.5 text-base font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
             >
               <RefreshCw className="h-4 w-4" aria-hidden="true" />
               <span>Coba Lagi</span>
@@ -324,36 +327,48 @@ export default function GiftPage() {
 
     async function loadGift() {
       const storedToken = readStoredUnlockToken(slug);
-      const res = await giftApi.getGift({
-        slug,
-        unlockToken: storedToken,
-      });
+      try {
+        const res = await giftApi.getGift({
+          slug,
+          unlockToken: storedToken,
+        });
 
-      if (cancelled) {
-        return;
-      }
+        if (cancelled) {
+          return;
+        }
 
-      if (!res.ok) {
-        if (
-          res.error.code === "EXPIRED" ||
-          res.error.code === "SUSPENDED" ||
-          res.error.code === "NOT_FOUND"
-        ) {
+        if (!res.ok) {
+          if (
+            res.error.code === "EXPIRED" ||
+            res.error.code === "SUSPENDED" ||
+            res.error.code === "NOT_FOUND"
+          ) {
+            clearStoredUnlockToken(slug);
+          }
+          setPageState({
+            status: "error",
+            code: res.error.code,
+            message: res.error.message,
+          });
+          return;
+        }
+
+        if (res.data.locked && storedToken) {
           clearStoredUnlockToken(slug);
+        }
+
+        setPageState({ status: "ready", gift: res.data });
+      } catch {
+        if (cancelled) {
+          return;
         }
         setPageState({
           status: "error",
-          code: res.error.code,
-          message: res.error.message,
+          code: "INTERNAL",
+          message:
+            "Koneksi sedang sibuk atau terganggu. Ketuk tombol di bawah untuk mencoba membuka hadiah kembali.",
         });
-        return;
       }
-
-      if (res.data.locked && storedToken) {
-        clearStoredUnlockToken(slug);
-      }
-
-      setPageState({ status: "ready", gift: res.data });
     }
 
     void loadGift();

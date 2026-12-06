@@ -19,6 +19,7 @@ const NAV_LINKS = [
 export function SiteHeader() {
   const [isOpen, setIsOpen] = useState(false);
   const menuId = useId();
+  const headerRef = useRef<HTMLElement | null>(null);
   const menuButtonRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
@@ -34,9 +35,42 @@ export function SiteHeader() {
       }
     };
 
+    const handlePointerDown = (event: PointerEvent) => {
+      if (
+        headerRef.current &&
+        event.target instanceof Node &&
+        !headerRef.current.contains(event.target)
+      ) {
+        setIsOpen(false);
+      }
+    };
+
+    const handleFocusIn = (event: FocusEvent) => {
+      if (
+        headerRef.current &&
+        event.target instanceof Node &&
+        !headerRef.current.contains(event.target)
+      ) {
+        setIsOpen(false);
+      }
+    };
+
+    const mediaQuery = window.matchMedia("(min-width: 768px)");
+    const handleMediaChange = (event: MediaQueryListEvent) => {
+      if (event.matches) {
+        setIsOpen(false);
+      }
+    };
+
     window.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("focusin", handleFocusIn);
+    mediaQuery.addEventListener("change", handleMediaChange);
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("focusin", handleFocusIn);
+      mediaQuery.removeEventListener("change", handleMediaChange);
     };
   }, [isOpen]);
 
@@ -53,12 +87,15 @@ export function SiteHeader() {
         Langsung ke konten utama
       </a>
 
-      <header className="sticky top-0 z-40 border-b border-[var(--border)] bg-[var(--bg)]/95 backdrop-blur-sm">
+      <header
+        ref={headerRef}
+        className="sticky top-0 z-40 border-b border-[var(--border)] bg-[var(--bg)]/95 backdrop-blur-sm"
+      >
         <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
           <Link
             href="/"
             onClick={closeMenu}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl px-1.5 text-[var(--text)] transition-colors hover:text-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl px-1.5 text-[var(--text)] transition-colors hover:text-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
           >
             <span
               aria-hidden="true"
@@ -79,7 +116,7 @@ export function SiteHeader() {
               <Link
                 key={item.href}
                 href={item.href}
-                className="inline-flex min-h-[44px] items-center rounded-xl px-3 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                className="inline-flex min-h-[44px] items-center rounded-xl px-3 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
               >
                 {item.label}
               </Link>
@@ -97,12 +134,12 @@ export function SiteHeader() {
             ref={menuButtonRef}
             type="button"
             aria-expanded={isOpen}
-            aria-controls={menuId}
+            aria-controls={isOpen ? menuId : undefined}
             aria-label={
               isOpen ? "Tutup menu navigasi" : "Buka menu navigasi"
             }
             onClick={() => setIsOpen((prev) => !prev)}
-            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl border border-[var(--muted)]/70 bg-[var(--surface)] px-3 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] md:hidden motion-reduce:transition-none"
+            className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[var(--muted)]/70 bg-[var(--surface)] px-3 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] md:hidden motion-reduce:transition-none"
           >
             {isOpen ? (
               <X className="h-4 w-4 shrink-0" aria-hidden="true" />

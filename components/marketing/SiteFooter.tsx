@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ExternalLink, MessageCircle } from "lucide-react";
+import { ExternalLink, MessageCircle, RefreshCw } from "lucide-react";
 import { usePublicConfig } from "@/components/marketing/PublicConfigContext";
 import { buildAdminSupportWhatsappUrl } from "@/lib/marketing";
 
@@ -13,7 +13,7 @@ const DEFAULT_SUPPORT_MESSAGE =
  * serta kontak WhatsApp admin dinamis dari konfigurasi layanan.
  */
 export function SiteFooter() {
-  const { status, config } = usePublicConfig();
+  const { status, config, reload } = usePublicConfig();
   const whatsappUrl =
     status === "ready" && config
       ? buildAdminSupportWhatsappUrl(config.adminWa, DEFAULT_SUPPORT_MESSAGE)
@@ -22,8 +22,8 @@ export function SiteFooter() {
   return (
     <footer className="border-t border-[var(--border)] bg-[var(--surface)] text-[var(--text)]">
       <div className="mx-auto w-full max-w-5xl px-4 py-10 sm:px-6 sm:py-12">
-        <div className="grid gap-8 md:grid-cols-12">
-          <div className="space-y-3 md:col-span-5">
+        <div className="grid gap-8 lg:grid-cols-12">
+          <div className="space-y-3 lg:col-span-4">
             <p className="font-serif text-lg font-semibold text-[var(--text)]">
               Temu Waktu Gift
             </p>
@@ -37,7 +37,7 @@ export function SiteFooter() {
             </p>
           </div>
 
-          <div className="grid gap-8 sm:grid-cols-3 md:col-span-7">
+          <div className="grid gap-8 sm:grid-cols-3 lg:col-span-8">
             <div className="space-y-2">
               <h2 className="text-sm font-semibold text-[var(--text)]">
                 Template &amp; Demo
@@ -46,7 +46,7 @@ export function SiteFooter() {
                 <li>
                   <Link
                     href="/demo/birthday-story"
-                    className="inline-flex min-h-[44px] items-center text-[var(--muted)] underline-offset-4 transition-colors hover:text-[var(--primary)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                    className="-mx-1 inline-flex min-h-[44px] items-center rounded-lg px-1 text-[var(--muted)] underline-offset-4 transition-colors hover:text-[var(--primary)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
                   >
                     Demo Birthday Story
                   </Link>
@@ -54,7 +54,7 @@ export function SiteFooter() {
                 <li>
                   <Link
                     href="/demo/anniversary"
-                    className="inline-flex min-h-[44px] items-center text-[var(--muted)] underline-offset-4 transition-colors hover:text-[var(--primary)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                    className="-mx-1 inline-flex min-h-[44px] items-center rounded-lg px-1 text-[var(--muted)] underline-offset-4 transition-colors hover:text-[var(--primary)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
                   >
                     Demo Anniversary
                   </Link>
@@ -62,7 +62,7 @@ export function SiteFooter() {
                 <li>
                   <Link
                     href="/demo/greeting-lite"
-                    className="inline-flex min-h-[44px] items-center text-[var(--muted)] underline-offset-4 transition-colors hover:text-[var(--primary)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                    className="-mx-1 inline-flex min-h-[44px] items-center rounded-lg px-1 text-[var(--muted)] underline-offset-4 transition-colors hover:text-[var(--primary)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
                   >
                     Demo Greeting Lite
                   </Link>
@@ -78,7 +78,7 @@ export function SiteFooter() {
                 <li>
                   <Link
                     href="/lacak"
-                    className="inline-flex min-h-[44px] items-center text-[var(--muted)] underline-offset-4 transition-colors hover:text-[var(--primary)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                    className="-mx-1 inline-flex min-h-[44px] items-center rounded-lg px-1 text-[var(--muted)] underline-offset-4 transition-colors hover:text-[var(--primary)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
                   >
                     Lacak Status Order
                   </Link>
@@ -86,7 +86,7 @@ export function SiteFooter() {
                 <li>
                   <Link
                     href="/syarat"
-                    className="inline-flex min-h-[44px] items-center text-[var(--muted)] underline-offset-4 transition-colors hover:text-[var(--primary)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                    className="-mx-1 inline-flex min-h-[44px] items-center rounded-lg px-1 text-[var(--muted)] underline-offset-4 transition-colors hover:text-[var(--primary)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
                   >
                     Syarat Layanan (Draf)
                   </Link>
@@ -94,7 +94,7 @@ export function SiteFooter() {
                 <li>
                   <Link
                     href="/privasi"
-                    className="inline-flex min-h-[44px] items-center text-[var(--muted)] underline-offset-4 transition-colors hover:text-[var(--primary)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                    className="-mx-1 inline-flex min-h-[44px] items-center rounded-lg px-1 text-[var(--muted)] underline-offset-4 transition-colors hover:text-[var(--primary)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
                   >
                     Kebijakan Privasi (Draf)
                   </Link>
@@ -102,7 +102,7 @@ export function SiteFooter() {
               </ul>
             </div>
 
-            <div className="space-y-2.5">
+            <div className="min-w-0 space-y-2.5">
               <h2 className="text-sm font-semibold text-[var(--text)]">
                 Bantuan Admin
               </h2>
@@ -126,7 +126,7 @@ export function SiteFooter() {
                   href={whatsappUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[var(--muted)]/70 bg-[var(--bg)] px-3.5 py-2.5 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] hover:text-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] sm:w-auto"
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[var(--muted)]/70 bg-[var(--bg)] px-3.5 py-2.5 text-center text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] hover:text-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none sm:w-auto"
                 >
                   <MessageCircle
                     className="h-4 w-4 shrink-0 text-[var(--primary)]"
@@ -138,10 +138,23 @@ export function SiteFooter() {
                     aria-hidden="true"
                   />
                 </a>
+              ) : status === "error" ? (
+                <div role="status" className="space-y-2.5">
+                  <p className="text-sm leading-relaxed text-[var(--muted)]">
+                    Kontak WhatsApp admin belum sempat dimuat.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={reload}
+                    className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-xl border border-[var(--muted)]/70 bg-[var(--bg)] px-3.5 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
+                  >
+                    <RefreshCw className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>Muat Ulang Kontak</span>
+                  </button>
+                </div>
               ) : (
                 <p className="text-sm leading-relaxed text-[var(--muted)]">
-                  Kontak WhatsApp admin tampil setelah konfigurasi layanan aktif
-                  dimuat.
+                  Kontak WhatsApp admin belum tersedia pada konfigurasi layanan saat ini.
                 </p>
               )}
 

@@ -25,7 +25,7 @@ export default function NotFound() {
     >
       <section
         aria-labelledby="not-found-title"
-        className="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 text-center sm:p-8"
+        className="w-full max-w-md break-words rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 text-center sm:p-8"
       >
         <div
           aria-hidden="true"
@@ -48,7 +48,7 @@ export default function NotFound() {
           keliru, belum lengkap, atau sudah melewati masa aktifnya.
         </p>
 
-        <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-center">
+        <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:justify-center">
           <Link
             href="/"
             className="inline-flex min-h-[48px] items-center justify-center rounded-xl bg-[var(--primary)] px-5 py-2.5 text-base font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
