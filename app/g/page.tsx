@@ -220,6 +220,7 @@ interface GiftStatusScreenProps {
   description: string;
   onRetry?: () => void;
   showDemoLink?: boolean;
+  showTrackLink?: boolean;
 }
 
 function GiftStatusScreen({
@@ -228,6 +229,7 @@ function GiftStatusScreen({
   description,
   onRetry,
   showDemoLink = false,
+  showTrackLink = false,
 }: GiftStatusScreenProps) {
   const IconComponent =
     icon === "expired"
@@ -260,7 +262,7 @@ function GiftStatusScreen({
             <button
               type="button"
               onClick={onRetry}
-              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-5 py-2.5 text-base font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+              className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-5 py-2.5 text-base font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
             >
               <RefreshCw className="h-4 w-4" aria-hidden="true" />
               <span>Coba Lagi</span>
@@ -270,15 +272,24 @@ function GiftStatusScreen({
           {showDemoLink ? (
             <Link
               href="/demo/birthday-story"
-              className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[var(--primary)] px-5 py-2.5 text-base font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+              className="inline-flex min-h-[48px] items-center justify-center rounded-xl bg-[var(--primary)] px-5 py-2.5 text-base font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
             >
               Lihat Contoh Demo
             </Link>
           ) : null}
 
+          {showTrackLink ? (
+            <Link
+              href="/lacak"
+              className="inline-flex min-h-[48px] items-center justify-center rounded-xl bg-[var(--primary)] px-5 py-2.5 text-base font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
+            >
+              Lacak Status Order
+            </Link>
+          ) : null}
+
           <Link
             href="/"
-            className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--bg)] px-5 py-2.5 text-base font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+            className="inline-flex min-h-[48px] items-center justify-center rounded-xl border border-[var(--muted)]/70 bg-[var(--bg)] px-5 py-2.5 text-base font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
           >
             Kembali ke Beranda
           </Link>
@@ -503,6 +514,7 @@ export default function GiftPage() {
             icon="expired"
             title="Masa aktif gift telah berakhir"
             description="Halaman hadiah ini sudah melewati masa aktifnya dan sedang berada dalam masa tenggang atau telah diarsipkan. Jika kamu pengirimnya, hubungi admin untuk informasi perpanjangan masa aktif."
+            showTrackLink
           />
         </ThemeProvider>
       );
@@ -526,7 +538,7 @@ export default function GiftPage() {
           <GiftStatusScreen
             icon="not_found"
             title="Gift tidak ditemukan"
-            description="Periksa kembali tautan yang kamu buka, pastikan seluruh alamat tersalin lengkap tanpa ada karakter yang terpotong."
+            description="Periksa kembali tautan yang kamu buka — alamat mungkin salah ketik, belum diaktifkan admin, atau sudah dihapus setelah masa aktifnya berakhir."
             showDemoLink
           />
         </ThemeProvider>
