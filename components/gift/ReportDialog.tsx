@@ -9,11 +9,13 @@ import {
 } from "react";
 import { AlertCircle, CheckCircle2, Flag, X } from "lucide-react";
 import { useGiftTheme } from "@/components/gift/ThemeProvider";
+import { TurnstileWidget } from "@/components/order/TurnstileWidget";
 import {
   giftApi,
   type ReportReason,
   type ReportResult,
 } from "@/lib/api";
+import { canSubmitWithTurnstile, isTurnstileEnabled } from "@/lib/turnstile";
 
 export interface ReportReasonOption {
   value: ReportReason;
@@ -60,6 +62,8 @@ export function ReportDialog({ publicId }: ReportDialogProps) {
   const [submittedReport, setSubmittedReport] = useState<ReportResult | null>(
     null,
   );
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
 
   const handleOpen = () => {
     setSelectedReason("");
@@ -68,6 +72,8 @@ export function ReportDialog({ publicId }: ReportDialogProps) {
     setErrorMessage(null);
     setSubmittedReport(null);
     setIsSubmitting(false);
+    setTurnstileToken("");
+    setTurnstileResetKey((prev) => prev + 1);
     setIsOpen(true);
   };
 
@@ -168,6 +174,15 @@ export function ReportDialog({ publicId }: ReportDialogProps) {
       return;
     }
 
+    const turnstileCheck = canSubmitWithTurnstile({
+      enabled: isTurnstileEnabled(),
+      token: turnstileToken,
+    });
+    if (!turnstileCheck.allowed) {
+      setErrorMessage(turnstileCheck.errorMessage);
+      return;
+    }
+
     setIsSubmitting(true);
     setErrorMessage(null);
 
@@ -176,6 +191,7 @@ export function ReportDialog({ publicId }: ReportDialogProps) {
         publicId,
         reason: selectedReason,
         note: trimmedNote.length > 0 ? trimmedNote : undefined,
+        turnstileToken: turnstileToken.trim() || undefined,
         honeypot,
       });
 
@@ -191,6 +207,8 @@ export function ReportDialog({ publicId }: ReportDialogProps) {
               "Laporan belum dapat dikirim. Silakan coba lagi.",
           );
         }
+        setTurnstileToken("");
+        setTurnstileResetKey((prev) => prev + 1);
         return;
       }
 
@@ -199,6 +217,8 @@ export function ReportDialog({ publicId }: ReportDialogProps) {
       setErrorMessage(
         "Gagal menghubungi layanan. Periksa koneksi internet lalu coba lagi.",
       );
+      setTurnstileToken("");
+      setTurnstileResetKey((prev) => prev + 1);
     } finally {
       setIsSubmitting(false);
     }
@@ -402,6 +422,17 @@ export function ReportDialog({ publicId }: ReportDialogProps) {
                       className="w-full rounded-xl border border-[var(--muted)]/70 bg-[var(--bg)] px-3.5 py-2.5 text-base leading-relaxed text-[var(--text)] placeholder:text-[var(--muted)] focus-visible:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
                     />
                   </div>
+
+                  <TurnstileWidget
+                    theme={theme.preset.isDark ? "dark" : "light"}
+                    resetKey={turnstileResetKey}
+                    onTokenChange={(tok) => {
+                      setTurnstileToken(tok);
+                      if (tok && errorMessage) {
+                        setErrorMessage(null);
+                      }
+                    }}
+                  />
                 </div>
 
                 <footer className="flex flex-col-reverse gap-2.5 border-t border-[var(--border)] px-5 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end">

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   AlertCircle,
   ArrowLeft,
@@ -14,30 +14,28 @@ import {
 } from "lucide-react";
 import { ThemeProvider } from "@/components/gift/ThemeProvider";
 import { DynamicForm } from "@/components/order/DynamicForm";
+import { TurnstileWidget } from "@/components/order/TurnstileWidget";
 import { giftApi } from "@/lib/api";
 import type {
-  ApiErrorCode,
-  GetOrderResult,
   OrderStatus,
   PublicConfigData,
   PublicMusicTrack,
 } from "@/lib/api/types";
-import { formatRupiah, themeConfigSchema } from "@/lib/order-schema";
-import type { GiftThemeConfig } from "@/lib/themes";
 import {
-  getTemplate,
-  type AnyGiftContent,
-  type RegisteredTemplate,
-} from "@/templates";
+  bootstrapOrderWizardInitial,
+  createBrowserOrderDraftStorage,
+  startNewOrderSession,
+  type ActiveOrderSession,
+  type BootstrapInitialOutcome,
+} from "@/lib/order-bootstrap";
+import { formatRupiah } from "@/lib/order-schema";
+import type { GiftThemeConfig } from "@/lib/themes";
+import { isTurnstileEnabled } from "@/lib/turnstile";
+import { getTemplate, type RegisteredTemplate } from "@/templates";
 import type { AllTemplateId } from "@/templates/types";
 
 export interface OrderWizardClientProps {
   templateId: AllTemplateId;
-}
-
-interface StoredActiveDraft {
-  orderCode: string;
-  manageToken: string;
 }
 
 interface OrderSuccessOncePayload {
@@ -49,52 +47,9 @@ interface OrderSuccessOncePayload {
   templateId: string;
 }
 
-interface ActiveOrderSession {
-  orderCode: string;
-  manageToken: string;
-  orderStatus: OrderStatus;
-  draftExpiresAt: string;
-  priceIdr: number;
-  initialContent: AnyGiftContent;
-  initialTheme: GiftThemeConfig;
-  initialBuyerName: string;
-  initialBuyerWhatsapp: string;
-  initialCustomSlug: string;
-  initialHasPassword: boolean;
-  initialPasswordHint: string;
-  initialPhotos: Array<{ assetId: string; caption: string }>;
-  initialPhotoUrls: Record<string, string>;
-  isResumedDraft: boolean;
-}
-
 type WizardPhase =
   | { status: "loading"; message: string }
-  | {
-      status: "error";
-      message: string;
-      canAbandonStoredDraft: boolean;
-    }
-  | {
-      status: "ready";
-      session: ActiveOrderSession;
-      config: PublicConfigData | null;
-      configWarning: string | null;
-    };
-
-interface BootstrapResult {
-  ok: true;
-  session: ActiveOrderSession;
-  config: PublicConfigData | null;
-  configWarning: string | null;
-}
-
-interface BootstrapError {
-  ok: false;
-  message: string;
-  canAbandonStoredDraft: boolean;
-}
-
-type BootstrapOutcome = BootstrapResult | BootstrapError;
+  | BootstrapInitialOutcome;
 
 const DEFAULT_THEME: GiftThemeConfig = {
   presetId: "rose",
@@ -103,170 +58,13 @@ const DEFAULT_THEME: GiftThemeConfig = {
 
 const ORDER_SUCCESS_SESSION_KEY = "twg_order_success_once";
 
-const VALID_ORDER_STATUSES = new Set<OrderStatus>([
-  "draft",
-  "awaiting_payment",
-  "in_review",
-  "active",
-  "expired",
-  "rejected",
-  "deleted",
-]);
+const browserDraftStorage = createBrowserOrderDraftStorage();
 
-const TERMINAL_DRAFT_ERROR_CODES = new Set<ApiErrorCode>([
-  "NOT_FOUND",
-  "FORBIDDEN",
-  "EXPIRED",
-  "LOCKED",
-  "INVALID_INPUT",
-  "SUSPENDED",
-]);
-
-// Deduplikasi inisialisasi order per template agar React StrictMode tidak membuat 2 draf sekaligus.
-const inflightBootstrapMap = new Map<string, Promise<BootstrapOutcome>>();
-
-function getActiveDraftStorageKey(templateId: string): string {
-  return `twg_active_draft_${templateId}`;
-}
-
-function getDraftCacheKey(orderCode: string): string {
-  return `twg_draft_cache_${orderCode}`;
-}
-
-function readStoredActiveDraft(templateId: string): StoredActiveDraft | null {
-  if (typeof window === "undefined") {
-    return null;
-  }
-  try {
-    const raw = window.localStorage.getItem(
-      getActiveDraftStorageKey(templateId),
-    );
-    if (!raw) {
-      return null;
-    }
-    const parsed = JSON.parse(raw) as Partial<StoredActiveDraft>;
-    if (
-      typeof parsed?.orderCode === "string" &&
-      parsed.orderCode.trim().length > 0 &&
-      typeof parsed?.manageToken === "string" &&
-      parsed.manageToken.trim().length > 0
-    ) {
-      return {
-        orderCode: parsed.orderCode.trim(),
-        manageToken: parsed.manageToken.trim(),
-      };
-    }
-  } catch {
-    return null;
-  }
-  return null;
-}
-
-function writeStoredActiveDraft(
-  templateId: string,
-  draft: StoredActiveDraft,
-): void {
-  if (typeof window === "undefined") {
-    return;
-  }
-  try {
-    window.localStorage.setItem(
-      getActiveDraftStorageKey(templateId),
-      JSON.stringify(draft),
-    );
-  } catch {
-    // Abaikan pembatasan penyimpanan lokal pada mode privat peramban.
-  }
-}
-
-function clearStoredDraft(templateId: string, orderCode?: string): void {
-  if (typeof window === "undefined") {
-    return;
-  }
-  try {
-    window.localStorage.removeItem(getActiveDraftStorageKey(templateId));
-    if (orderCode && orderCode.trim().length > 0) {
-      window.localStorage.removeItem(getDraftCacheKey(orderCode.trim()));
-    }
-  } catch {
-    // Abaikan error penyimpanan lokal.
-  }
-}
-
-function normalizeOrderStatus(raw: string): OrderStatus {
-  if (VALID_ORDER_STATUSES.has(raw as OrderStatus)) {
-    return raw as OrderStatus;
-  }
-  return "draft";
-}
-
-function extractInitialTheme(
-  rawTheme: unknown,
-  fallbackTheme: GiftThemeConfig = DEFAULT_THEME,
-): GiftThemeConfig {
-  const parsed = themeConfigSchema.safeParse(rawTheme);
-  return parsed.success ? parsed.data : fallbackTheme;
-}
-
-function extractInitialContent(
-  rawContent: Record<string, unknown> | null | undefined,
-  template: RegisteredTemplate,
-): AnyGiftContent {
-  if (
-    rawContent &&
-    typeof rawContent === "object" &&
-    "scenes" in rawContent &&
-    typeof rawContent.scenes === "object" &&
-    rawContent.scenes !== null
-  ) {
-    return rawContent as unknown as AnyGiftContent;
-  }
-  return template.createEmptyContent();
-}
-
-function extractInitialPhotos(
-  order: GetOrderResult,
-): Array<{ assetId: string; caption: string }> {
-  const activeAssetIds = new Set(
-    (Array.isArray(order.photos) ? order.photos : [])
-      .map((item) => item?.assetId?.trim() ?? "")
-      .filter((id) => id.length > 0),
-  );
-
-  const rawContentPhotos = Array.isArray(order.content?.photos)
-    ? order.content.photos
-    : [];
-  const result: Array<{ assetId: string; caption: string }> = [];
-  const seen = new Set<string>();
-
-  for (const item of rawContentPhotos) {
-    if (
-      item &&
-      typeof item === "object" &&
-      "assetId" in item &&
-      typeof (item as { assetId?: unknown }).assetId === "string"
-    ) {
-      const assetId = (item as { assetId: string }).assetId.trim();
-      if (assetId && activeAssetIds.has(assetId) && !seen.has(assetId)) {
-        const caption =
-          typeof (item as { caption?: unknown }).caption === "string"
-            ? (item as { caption: string }).caption
-            : "";
-        result.push({ assetId, caption });
-        seen.add(assetId);
-      }
-    }
-  }
-
-  for (const assetId of activeAssetIds) {
-    if (!seen.has(assetId)) {
-      result.push({ assetId, caption: "" });
-      seen.add(assetId);
-    }
-  }
-
-  return result;
-}
+// Deduplikasi pemuatan awal per template agar React StrictMode tidak memanggil getPublicConfig/getOrder dua kali bersamaan.
+const inflightBootstrapMap = new Map<
+  string,
+  Promise<BootstrapInitialOutcome>
+>();
 
 function formatExpiryDateId(iso: string): string {
   if (!iso || iso.trim().length === 0) {
@@ -287,216 +85,21 @@ function formatExpiryDateId(iso: string): string {
   }
 }
 
-async function createFreshOrderSession(
+function getOrStartInitialBootstrap(
   template: RegisteredTemplate,
-  config: PublicConfigData | null,
-): Promise<
-  | { ok: true; session: ActiveOrderSession }
-  | { ok: false; message: string }
-> {
-  const created = await giftApi.createOrder({
-    templateId: template.id,
-    honeypot: "",
-  });
-
-  if (!created.ok) {
-    return {
-      ok: false,
-      message: created.error.message,
-    };
-  }
-
-  writeStoredActiveDraft(template.id, {
-    orderCode: created.data.orderCode,
-    manageToken: created.data.manageToken,
-  });
-
-  return {
-    ok: true,
-    session: {
-      orderCode: created.data.orderCode,
-      manageToken: created.data.manageToken,
-      orderStatus: "draft",
-      draftExpiresAt: created.data.draftExpiresAt,
-      priceIdr:
-        created.data.priceIdr > 0
-          ? created.data.priceIdr
-          : (config?.priceIdr ?? 0),
-      initialContent: template.createEmptyContent(),
-      initialTheme: template.defaultTheme ?? DEFAULT_THEME,
-      initialBuyerName: "",
-      initialBuyerWhatsapp: "",
-      initialCustomSlug: "",
-      initialHasPassword: false,
-      initialPasswordHint: "",
-      initialPhotos: [],
-      initialPhotoUrls: {},
-      isResumedDraft: false,
-    },
-  };
-}
-
-async function runBootstrapOrderWizard(
-  template: RegisteredTemplate,
-  options: { forceNewDraft: boolean },
-): Promise<BootstrapOutcome> {
-  const configPromise = giftApi.getPublicConfig();
-
-  const existingDraft = readStoredActiveDraft(template.id);
-  const storedDraft = options.forceNewDraft ? null : existingDraft;
-  const previousOrderCode = options.forceNewDraft
-    ? existingDraft?.orderCode
-    : undefined;
-
-  if (storedDraft) {
-    const [configRes, orderRes] = await Promise.all([
-      configPromise,
-      giftApi.getOrder({
-        orderCode: storedDraft.orderCode,
-        token: storedDraft.manageToken,
-      }),
-    ]);
-
-    const config = configRes.ok ? configRes.data : null;
-    const configWarning = configRes.ok
-      ? null
-      : "Daftar musik belum sempat dimuat. Anda tetap dapat mengisi formulir atau memilih tautan Spotify/YouTube.";
-
-    if (
-      orderRes.ok &&
-      orderRes.data.canEdit &&
-      orderRes.data.templateId === template.id
-    ) {
-      const order = orderRes.data;
-      return {
-        ok: true,
-        config,
-        configWarning,
-        session: {
-          orderCode: order.orderCode,
-          manageToken: storedDraft.manageToken,
-          orderStatus: normalizeOrderStatus(order.status),
-          draftExpiresAt: order.draftExpiresAt,
-          priceIdr:
-            order.priceIdr > 0 ? order.priceIdr : (config?.priceIdr ?? 0),
-          initialContent: extractInitialContent(order.content, template),
-          initialTheme: extractInitialTheme(
-            order.theme,
-            template.defaultTheme ?? DEFAULT_THEME,
-          ),
-          initialBuyerName: order.buyerName ?? "",
-          initialBuyerWhatsapp: order.buyerWhatsapp ?? "",
-          initialCustomSlug: order.customSlug ?? "",
-          initialHasPassword: Boolean(order.hasPassword),
-          initialPasswordHint: order.passwordHint ?? "",
-          initialPhotos: extractInitialPhotos(order),
-          initialPhotoUrls: order.photoUrls ?? {},
-          isResumedDraft: true,
-        },
-      };
-    }
-
-    if (!orderRes.ok && !TERMINAL_DRAFT_ERROR_CODES.has(orderRes.error.code)) {
-      return {
-        ok: false,
-        message: orderRes.error.message,
-        canAbandonStoredDraft: true,
-      };
-    }
-
-    // Draf lama sudah tidak dapat diedit atau sudah tidak ditemukan: bersihkan lalu buat draf baru.
-    clearStoredDraft(template.id, storedDraft.orderCode);
-    const fresh = await createFreshOrderSession(template, config);
-    if (!fresh.ok) {
-      return {
-        ok: false,
-        message: fresh.message,
-        canAbandonStoredDraft: false,
-      };
-    }
-
-    return {
-      ok: true,
-      config,
-      configWarning,
-      session: fresh.session,
-    };
-  }
-
-  const [configRes, created] = await Promise.all([
-    configPromise,
-    giftApi.createOrder({
-      templateId: template.id,
-      honeypot: "",
-    }),
-  ]);
-
-  const config = configRes.ok ? configRes.data : null;
-  const configWarning = configRes.ok
-    ? null
-    : "Daftar musik belum sempat dimuat. Anda tetap dapat mengisi formulir atau memilih tautan Spotify/YouTube.";
-
-  if (!created.ok) {
-    return {
-      ok: false,
-      message: created.error.message,
-      canAbandonStoredDraft: Boolean(previousOrderCode),
-    };
-  }
-
-  writeStoredActiveDraft(template.id, {
-    orderCode: created.data.orderCode,
-    manageToken: created.data.manageToken,
-  });
-
-  if (previousOrderCode && previousOrderCode !== created.data.orderCode) {
-    try {
-      window.localStorage.removeItem(getDraftCacheKey(previousOrderCode));
-    } catch {
-      // Abaikan error penyimpanan lokal.
-    }
-  }
-
-  return {
-    ok: true,
-    config,
-    configWarning,
-    session: {
-      orderCode: created.data.orderCode,
-      manageToken: created.data.manageToken,
-      orderStatus: "draft",
-      draftExpiresAt: created.data.draftExpiresAt,
-      priceIdr:
-        created.data.priceIdr > 0
-          ? created.data.priceIdr
-          : (config?.priceIdr ?? 0),
-      initialContent: template.createEmptyContent(),
-      initialTheme: template.defaultTheme ?? DEFAULT_THEME,
-      initialBuyerName: "",
-      initialBuyerWhatsapp: "",
-      initialCustomSlug: "",
-      initialHasPassword: false,
-      initialPasswordHint: "",
-      initialPhotos: [],
-      initialPhotoUrls: {},
-      isResumedDraft: false,
-    },
-  };
-}
-
-function getOrStartBootstrap(
-  template: RegisteredTemplate,
-  options: { forceNewDraft: boolean; bypassDedupe?: boolean },
-): Promise<BootstrapOutcome> {
-  if (!options.bypassDedupe && !options.forceNewDraft) {
+  options?: { bypassDedupe?: boolean },
+): Promise<BootstrapInitialOutcome> {
+  if (!options?.bypassDedupe) {
     const existing = inflightBootstrapMap.get(template.id);
     if (existing) {
       return existing;
     }
   }
 
-  const promise = runBootstrapOrderWizard(template, {
-    forceNewDraft: options.forceNewDraft,
+  const promise = bootstrapOrderWizardInitial({
+    template,
+    api: giftApi,
+    storage: browserDraftStorage,
   }).finally(() => {
     window.setTimeout(() => {
       if (inflightBootstrapMap.get(template.id) === promise) {
@@ -511,21 +114,32 @@ function getOrStartBootstrap(
 
 /**
  * Orkestrasi halaman pemesanan gift: memuat konfigurasi publik,
- * melanjutkan draf tersimpan atau membuat order baru, lalu mengarahkan ke halaman sukses sekali-tampil.
+ * memulihkan draf tersimpan tanpa membuat order otomatis saat mount,
+ * lalu membuat order draf hanya setelah pembeli mengetuk Mulai Susun Gift.
  */
 export function OrderWizardClient({ templateId }: OrderWizardClientProps) {
   const router = useRouter();
   const template = getTemplate(templateId);
+  const startHoneypotId = useId();
 
   const [phase, setPhase] = useState<WizardPhase>({
     status: "loading",
     message: "Menyiapkan formulir dan memeriksa draf tersimpan...",
   });
+  const [startHoneypot, setStartHoneypot] = useState("");
+  const [startTurnstileToken, setStartTurnstileToken] = useState("");
+  const [startTurnstileResetKey, setStartTurnstileResetKey] = useState(0);
+  const [isCreatingDraft, setIsCreatingDraft] = useState(false);
+  const [startError, setStartError] = useState<string | null>(null);
+
   const [isConfirmingReset, setIsConfirmingReset] = useState(false);
   const [isResettingDraft, setIsResettingDraft] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
+  const [resetTurnstileToken, setResetTurnstileToken] = useState("");
+  const [resetTurnstileResetKey, setResetTurnstileResetKey] = useState(0);
 
   const isMountedRef = useRef(true);
+  const turnstileActive = isTurnstileEnabled();
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -534,43 +148,28 @@ export function OrderWizardClient({ templateId }: OrderWizardClientProps) {
     };
   }, []);
 
-  const loadWizardSession = useCallback(
-    (options: { forceNewDraft: boolean; bypassDedupe: boolean }) => {
-      if (!template) {
-        return;
-      }
+  const reloadInitialBootstrap = useCallback(() => {
+    if (!template) {
+      return;
+    }
 
-      setPhase({
-        status: "loading",
-        message: options.forceNewDraft
-          ? "Membuat draf order baru..."
-          : "Menyiapkan formulir dan memeriksa draf tersimpan...",
-      });
-      setIsConfirmingReset(false);
-      setResetError(null);
+    setPhase({
+      status: "loading",
+      message: "Menyiapkan formulir dan memeriksa draf tersimpan...",
+    });
+    setIsConfirmingReset(false);
+    setResetError(null);
+    setStartError(null);
 
-      void getOrStartBootstrap(template, options).then((outcome) => {
+    void getOrStartInitialBootstrap(template, { bypassDedupe: true }).then(
+      (outcome) => {
         if (!isMountedRef.current) {
           return;
         }
-        if (outcome.ok) {
-          setPhase({
-            status: "ready",
-            session: outcome.session,
-            config: outcome.config,
-            configWarning: outcome.configWarning,
-          });
-        } else {
-          setPhase({
-            status: "error",
-            message: outcome.message,
-            canAbandonStoredDraft: outcome.canAbandonStoredDraft,
-          });
-        }
-      });
-    },
-    [template],
-  );
+        setPhase(outcome);
+      },
+    );
+  }, [template]);
 
   useEffect(() => {
     if (!template) {
@@ -578,32 +177,90 @@ export function OrderWizardClient({ templateId }: OrderWizardClientProps) {
     }
 
     let cancelled = false;
-    void getOrStartBootstrap(template, { forceNewDraft: false }).then(
-      (outcome) => {
-        if (cancelled || !isMountedRef.current) {
-          return;
-        }
-        if (outcome.ok) {
-          setPhase({
-            status: "ready",
-            session: outcome.session,
-            config: outcome.config,
-            configWarning: outcome.configWarning,
-          });
-        } else {
-          setPhase({
-            status: "error",
-            message: outcome.message,
-            canAbandonStoredDraft: outcome.canAbandonStoredDraft,
-          });
-        }
-      },
-    );
+    void getOrStartInitialBootstrap(template).then((outcome) => {
+      if (cancelled || !isMountedRef.current) {
+        return;
+      }
+      setPhase(outcome);
+    });
 
     return () => {
       cancelled = true;
     };
   }, [template]);
+
+  const handleStartOrder = async () => {
+    if (!template || phase.status !== "awaiting_start" || isCreatingDraft) {
+      return;
+    }
+
+    setIsCreatingDraft(true);
+    setStartError(null);
+
+    try {
+      const outcome = await startNewOrderSession({
+        template,
+        config: phase.config,
+        api: giftApi,
+        storage: browserDraftStorage,
+        turnstileEnabled: turnstileActive,
+        turnstileToken: startTurnstileToken,
+        honeypot: startHoneypot,
+      });
+
+      if (!isMountedRef.current) {
+        return;
+      }
+
+      if (!outcome.ok) {
+        setStartError(outcome.message);
+        setStartTurnstileToken("");
+        setStartTurnstileResetKey((n) => n + 1);
+        return;
+      }
+
+      setStartTurnstileToken("");
+      setStartHoneypot("");
+      setPhase({
+        status: "ready",
+        session: outcome.session,
+        config: phase.config,
+        configWarning: phase.configWarning,
+      });
+    } catch {
+      if (isMountedRef.current) {
+        setStartError(
+          "Gagal memulai draf order. Periksa koneksi internet lalu coba lagi.",
+        );
+        setStartTurnstileToken("");
+        setStartTurnstileResetKey((n) => n + 1);
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setIsCreatingDraft(false);
+      }
+    }
+  };
+
+  const handleAbandonDraftFromError = () => {
+    if (!template || phase.status !== "error") {
+      return;
+    }
+
+    const stored = browserDraftStorage.readActiveDraft(template.id);
+    browserDraftStorage.clearActiveDraft(template.id, stored?.orderCode);
+
+    setStartError(null);
+    setStartHoneypot("");
+    setStartTurnstileToken("");
+    setStartTurnstileResetKey((n) => n + 1);
+    setPhase({
+      status: "awaiting_start",
+      config: phase.config,
+      configWarning: phase.configWarning,
+      notice: null,
+    });
+  };
 
   const handleStartNewDraft = async () => {
     if (!template || phase.status !== "ready" || isResettingDraft) {
@@ -615,23 +272,29 @@ export function OrderWizardClient({ templateId }: OrderWizardClientProps) {
     setResetError(null);
 
     try {
-      const fresh = await createFreshOrderSession(template, phase.config);
+      const fresh = await startNewOrderSession({
+        template,
+        config: phase.config,
+        api: giftApi,
+        storage: browserDraftStorage,
+        turnstileEnabled: turnstileActive,
+        turnstileToken: resetTurnstileToken,
+        honeypot: "",
+        previousOrderCode,
+      });
+
       if (!isMountedRef.current) {
         return;
       }
 
       if (!fresh.ok) {
         setResetError(fresh.message);
+        setResetTurnstileToken("");
+        setResetTurnstileResetKey((n) => n + 1);
         return;
       }
 
-      // Hapus cache lokal draf lama setelah draf baru berhasil dibuat di server.
-      try {
-        window.localStorage.removeItem(getDraftCacheKey(previousOrderCode));
-      } catch {
-        // Abaikan error penyimpanan lokal.
-      }
-
+      setResetTurnstileToken("");
       setIsConfirmingReset(false);
       setPhase({
         status: "ready",
@@ -639,6 +302,14 @@ export function OrderWizardClient({ templateId }: OrderWizardClientProps) {
         config: phase.config,
         configWarning: phase.configWarning,
       });
+    } catch {
+      if (isMountedRef.current) {
+        setResetError(
+          "Gagal membuat draf baru. Periksa koneksi internet lalu coba lagi.",
+        );
+        setResetTurnstileToken("");
+        setResetTurnstileResetKey((n) => n + 1);
+      }
     } finally {
       if (isMountedRef.current) {
         setIsResettingDraft(false);
@@ -681,7 +352,7 @@ export function OrderWizardClient({ templateId }: OrderWizardClientProps) {
       }
 
       inflightBootstrapMap.delete(template.id);
-      clearStoredDraft(template.id, result.orderCode);
+      browserDraftStorage.clearActiveDraft(template.id, result.orderCode);
 
       const successPayload: OrderSuccessOncePayload = {
         orderCode: result.orderCode,
@@ -719,7 +390,7 @@ export function OrderWizardClient({ templateId }: OrderWizardClientProps) {
             </p>
             <Link
               href="/"
-              className="mt-5 inline-flex min-h-[48px] items-center justify-center rounded-xl bg-[var(--primary)] px-5 py-2.5 text-base font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+              className="mt-5 inline-flex min-h-[48px] items-center justify-center rounded-xl bg-[var(--primary)] px-5 py-2.5 text-base font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
             >
               Kembali ke Beranda
             </Link>
@@ -729,18 +400,22 @@ export function OrderWizardClient({ templateId }: OrderWizardClientProps) {
     );
   }
 
-  const effectivePriceIdr =
-    phase.status === "ready"
-      ? phase.session.priceIdr > 0
-        ? phase.session.priceIdr
-        : (phase.config?.priceIdr ?? 0)
-      : null;
-  const draftDays =
-    phase.status === "ready" ? (phase.config?.draftDays ?? null) : null;
-  const musicTracks: PublicMusicTrack[] =
-    phase.status === "ready" ? (phase.config?.musicTracks ?? []) : [];
-  const termsVersion =
-    phase.status === "ready" ? phase.config?.termsVersion : undefined;
+  const turnstileTheme =
+    template.defaultTheme?.presetId === "midnight-gold" ? "dark" : "light";
+
+  const readySession: ActiveOrderSession | null =
+    phase.status === "ready" ? phase.session : null;
+  const readyConfig: PublicConfigData | null =
+    phase.status === "ready" ? phase.config : null;
+
+  const effectivePriceIdr = readySession
+    ? readySession.priceIdr > 0
+      ? readySession.priceIdr
+      : (readyConfig?.priceIdr ?? 0)
+    : null;
+  const draftDays = readyConfig?.draftDays ?? null;
+  const musicTracks: PublicMusicTrack[] = readyConfig?.musicTracks ?? [];
+  const termsVersion = readyConfig?.termsVersion;
 
   return (
     <ThemeProvider theme={template.defaultTheme ?? DEFAULT_THEME}>
@@ -752,7 +427,7 @@ export function OrderWizardClient({ templateId }: OrderWizardClientProps) {
           >
             <Link
               href={`/demo/${template.id}`}
-              className="inline-flex min-h-[44px] items-center gap-1.5 text-[var(--muted)] transition-colors hover:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 text-[var(--muted)] transition-colors hover:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
             >
               <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>Lihat Demo Template</span>
@@ -760,7 +435,7 @@ export function OrderWizardClient({ templateId }: OrderWizardClientProps) {
 
             <Link
               href="/lacak"
-              className="inline-flex min-h-[44px] items-center text-[var(--muted)] underline underline-offset-4 transition-colors hover:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+              className="inline-flex min-h-[44px] items-center text-[var(--muted)] underline underline-offset-4 transition-colors hover:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
             >
               Lacak Order
             </Link>
@@ -814,6 +489,127 @@ export function OrderWizardClient({ templateId }: OrderWizardClientProps) {
                 {phase.message} Proses ini biasanya memerlukan beberapa detik.
               </p>
             </section>
+          ) : phase.status === "awaiting_start" ? (
+            <div className="space-y-4">
+              {phase.notice ? (
+                <div
+                  role="status"
+                  className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm leading-relaxed text-[var(--text)]"
+                >
+                  {phase.notice}
+                </div>
+              ) : null}
+
+              {phase.configWarning ? (
+                <div
+                  role="status"
+                  className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm leading-relaxed text-[var(--muted)]"
+                >
+                  {phase.configWarning}
+                </div>
+              ) : null}
+
+              <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-8">
+                <h2 className="font-serif text-xl font-semibold text-[var(--text)]">
+                  Siap menyusun {template.name}
+                </h2>
+                <p className="mt-2 text-sm leading-relaxed text-[var(--muted)]">
+                  Tanpa perlu buat akun — Anda akan mendapat Kode Order &amp;
+                  Tautan Kelola pribadi.
+                </p>
+
+                <dl className="mt-5 grid gap-3 border-y border-[var(--border)] py-4 text-sm sm:grid-cols-3">
+                  <div>
+                    <dt className="text-[var(--muted)]">Paket sekali bayar</dt>
+                    <dd className="mt-0.5 font-semibold text-[var(--text)]">
+                      {phase.config?.priceIdr && phase.config.priceIdr > 0
+                        ? formatRupiah(phase.config.priceIdr)
+                        : "Nominal paket tampil pada langkah ringkasan"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[var(--muted)]">Kuota foto</dt>
+                    <dd className="mt-0.5 font-semibold text-[var(--text)]">
+                      Maks. {template.maxPhotos} foto
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[var(--muted)]">Penyimpanan draf</dt>
+                    <dd className="mt-0.5 font-semibold text-[var(--text)]">
+                      {phase.config?.draftDays && phase.config.draftDays > 0
+                        ? `Draf tersimpan ${phase.config.draftDays} hari`
+                        : "Draf tersimpan di perangkat ini"}
+                    </dd>
+                  </div>
+                </dl>
+
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void handleStartOrder();
+                  }}
+                  noValidate
+                  className="mt-5 space-y-4"
+                >
+                  {/* Field honeypot anti-spam tersembunyi */}
+                  <div aria-hidden="true" className="sr-only">
+                    <label htmlFor={startHoneypotId}>Situs web</label>
+                    <input
+                      id={startHoneypotId}
+                      name="website"
+                      type="text"
+                      tabIndex={-1}
+                      autoComplete="off"
+                      value={startHoneypot}
+                      onChange={(event) => setStartHoneypot(event.target.value)}
+                    />
+                  </div>
+
+                  <TurnstileWidget
+                    theme={turnstileTheme}
+                    resetKey={startTurnstileResetKey}
+                    onTokenChange={(token) => {
+                      setStartTurnstileToken(token);
+                      if (token && startError) {
+                        setStartError(null);
+                      }
+                    }}
+                  />
+
+                  {startError ? (
+                    <div
+                      role="alert"
+                      className="flex items-start gap-2.5 rounded-xl border border-[var(--primary)] bg-[var(--bg)] px-3.5 py-3 text-sm text-[var(--text)]"
+                    >
+                      <AlertCircle
+                        className="mt-0.5 h-4 w-4 shrink-0 text-[var(--primary)]"
+                        aria-hidden="true"
+                      />
+                      <span className="leading-relaxed">{startError}</span>
+                    </div>
+                  ) : null}
+
+                  <button
+                    type="submit"
+                    disabled={isCreatingDraft}
+                    aria-busy={isCreatingDraft}
+                    className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-6 py-3 text-base font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none sm:w-auto"
+                  >
+                    {isCreatingDraft ? (
+                      <LoaderCircle
+                        className="h-4 w-4 shrink-0 motion-safe:animate-spin"
+                        aria-hidden="true"
+                      />
+                    ) : null}
+                    <span>
+                      {isCreatingDraft
+                        ? "Menyiapkan draf..."
+                        : "Mulai Susun Gift"}
+                    </span>
+                  </button>
+                </form>
+              </section>
+            </div>
           ) : phase.status === "error" ? (
             <section
               role="alert"
@@ -840,13 +636,8 @@ export function OrderWizardClient({ templateId }: OrderWizardClientProps) {
               <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
                 <button
                   type="button"
-                  onClick={() =>
-                    loadWizardSession({
-                      forceNewDraft: false,
-                      bypassDedupe: true,
-                    })
-                  }
-                  className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-5 py-3 text-base font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                  onClick={reloadInitialBootstrap}
+                  className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-5 py-3 text-base font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
                 >
                   <RefreshCw className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>Coba Lagi</span>
@@ -855,13 +646,8 @@ export function OrderWizardClient({ templateId }: OrderWizardClientProps) {
                 {phase.canAbandonStoredDraft ? (
                   <button
                     type="button"
-                    onClick={() =>
-                      loadWizardSession({
-                        forceNewDraft: true,
-                        bypassDedupe: true,
-                      })
-                    }
-                    className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-[var(--muted)]/70 bg-[var(--bg)] px-5 py-3 text-base font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                    onClick={handleAbandonDraftFromError}
+                    className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-[var(--muted)]/70 bg-[var(--bg)] px-5 py-3 text-base font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
                   >
                     <RotateCcw className="h-4 w-4 shrink-0" aria-hidden="true" />
                     <span>Mulai Draf Baru</span>
@@ -896,7 +682,7 @@ export function OrderWizardClient({ templateId }: OrderWizardClientProps) {
                         {phase.session.orderStatus === "awaiting_payment" ? (
                           <a
                             href={`/kelola/${encodeURIComponent(phase.session.orderCode)}?t=${encodeURIComponent(phase.session.manageToken)}`}
-                            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[var(--primary)] px-3.5 py-2 text-sm font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[var(--primary)] px-3.5 py-2 text-sm font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
                           >
                             <span>Lanjut ke Pembayaran</span>
                             <ExternalLink
@@ -911,8 +697,9 @@ export function OrderWizardClient({ templateId }: OrderWizardClientProps) {
                           onClick={() => {
                             setIsConfirmingReset(true);
                             setResetError(null);
+                            setResetTurnstileToken("");
                           }}
-                          className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[var(--muted)]/70 bg-[var(--bg)] px-3.5 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                          className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[var(--muted)]/70 bg-[var(--bg)] px-3.5 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
                         >
                           <RotateCcw
                             className="h-4 w-4 shrink-0"
@@ -925,28 +712,44 @@ export function OrderWizardClient({ templateId }: OrderWizardClientProps) {
                   </div>
 
                   {isConfirmingReset ? (
-                    <div className="mt-3 border-t border-[var(--border)] pt-3">
+                    <div className="mt-3 space-y-3 border-t border-[var(--border)] pt-3">
                       <p className="text-sm text-[var(--text)]">
                         Mulai formulir baru dari awal? Draf{" "}
                         <strong>{phase.session.orderCode}</strong> tidak akan
                         dibuka otomatis lagi di perangkat ini.
                       </p>
+
+                      {turnstileActive ? (
+                        <TurnstileWidget
+                          theme={turnstileTheme}
+                          resetKey={resetTurnstileResetKey}
+                          onTokenChange={(token) => {
+                            setResetTurnstileToken(token);
+                            if (token && resetError) {
+                              setResetError(null);
+                            }
+                          }}
+                        />
+                      ) : null}
+
                       {resetError ? (
                         <p
                           role="alert"
-                          className="mt-2 text-sm font-medium text-[var(--primary)]"
+                          className="text-sm font-medium text-[var(--primary)]"
                         >
                           Gagal membuat draf baru: {resetError}
                         </p>
                       ) : null}
-                      <div className="mt-3 flex flex-wrap items-center gap-2">
+
+                      <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
                           disabled={isResettingDraft}
+                          aria-busy={isResettingDraft}
                           onClick={() => {
                             void handleStartNewDraft();
                           }}
-                          className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[var(--primary)] px-4 py-2 text-sm font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-60"
+                          className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[var(--primary)] px-4 py-2 text-sm font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none"
                         >
                           {isResettingDraft ? (
                             <LoaderCircle
@@ -967,8 +770,9 @@ export function OrderWizardClient({ templateId }: OrderWizardClientProps) {
                           onClick={() => {
                             setIsConfirmingReset(false);
                             setResetError(null);
+                            setResetTurnstileToken("");
                           }}
-                          className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-[var(--muted)]/70 bg-[var(--surface)] px-4 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-60"
+                          className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-[var(--muted)]/70 bg-[var(--surface)] px-4 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none"
                         >
                           Batal
                         </button>
