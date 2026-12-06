@@ -1,4 +1,8 @@
+import fs from "node:fs";
+import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import robots from "@/app/robots";
+import sitemap from "@/app/sitemap";
 import {
   DEFAULT_SITE_URL,
   getMarketingSitemapPaths,
@@ -93,5 +97,84 @@ describe("site-config", () => {
       "/pesan",
       "/pesan/",
     ]);
+  });
+
+  it("robots() memblokir rute privat dan menautkan sitemap.xml", () => {
+    process.env.NEXT_PUBLIC_SITE_URL = "https://gift.temuwaktu.id/";
+    const result = robots();
+
+    expect(result.sitemap).toBe("https://gift.temuwaktu.id/sitemap.xml");
+    expect(result.rules).toEqual({
+      userAgent: "*",
+      allow: "/",
+      disallow: [...getPrivateDisallowPaths()],
+    });
+  });
+
+  it("sitemap() memetakan tepat 6 rute marketing tanpa rute privat", () => {
+    process.env.NEXT_PUBLIC_SITE_URL = "https://gift.temuwaktu.id/";
+    const entries = sitemap();
+
+    expect(entries).toHaveLength(6);
+    expect(entries.map((entry) => entry.url)).toEqual([
+      "https://gift.temuwaktu.id/",
+      "https://gift.temuwaktu.id/demo/birthday-story",
+      "https://gift.temuwaktu.id/demo/anniversary",
+      "https://gift.temuwaktu.id/demo/greeting-lite",
+      "https://gift.temuwaktu.id/syarat",
+      "https://gift.temuwaktu.id/privasi",
+    ]);
+
+    const privatePrefixes = ["/g", "/pesan", "/kelola", "/preview", "/lacak"];
+    for (const entry of entries) {
+      const pathname = new URL(entry.url).pathname;
+      for (const prefix of privatePrefixes) {
+        expect(pathname === prefix || pathname.startsWith(`${prefix}/`)).toBe(
+          false,
+        );
+      }
+    }
+
+    expect(entries[0]).toMatchObject({
+      changeFrequency: "weekly",
+      priority: 1,
+    });
+    expect(entries[1]).toMatchObject({
+      changeFrequency: "monthly",
+      priority: 0.8,
+    });
+    expect(entries[2]).toMatchObject({
+      changeFrequency: "monthly",
+      priority: 0.8,
+    });
+    expect(entries[3]).toMatchObject({
+      changeFrequency: "monthly",
+      priority: 0.8,
+    });
+    expect(entries[4]).toMatchObject({
+      changeFrequency: "monthly",
+      priority: 0.4,
+    });
+    expect(entries[5]).toMatchObject({
+      changeFrequency: "monthly",
+      priority: 0.4,
+    });
+  });
+
+  it("public/og/og-default.png adalah PNG valid berukuran tepat 1200x630 dan < 300 KB", () => {
+    const ogPath = path.resolve(process.cwd(), "public/og/og-default.png");
+    const buffer = fs.readFileSync(ogPath);
+
+    const pngSignature = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    ]);
+    expect(buffer.subarray(0, 8).equals(pngSignature)).toBe(true);
+    expect(buffer.subarray(12, 16).toString("ascii")).toBe("IHDR");
+
+    const width = buffer.readUInt32BE(16);
+    const height = buffer.readUInt32BE(20);
+    expect(width).toBe(OG_DEFAULT_IMAGE_WIDTH);
+    expect(height).toBe(OG_DEFAULT_IMAGE_HEIGHT);
+    expect(buffer.length).toBeLessThan(300 * 1024);
   });
 });

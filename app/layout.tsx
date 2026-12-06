@@ -1,5 +1,11 @@
 import type { Metadata } from "next";
 import { Caveat, Playfair_Display, Plus_Jakarta_Sans } from "next/font/google";
+import {
+  getSiteUrl,
+  OG_DEFAULT_IMAGE_HEIGHT,
+  OG_DEFAULT_IMAGE_PATH,
+  OG_DEFAULT_IMAGE_WIDTH,
+} from "@/lib/site-config";
 import "./globals.css";
 
 const plusJakartaSans = Plus_Jakarta_Sans({
@@ -20,10 +26,35 @@ const caveat = Caveat({
   display: "swap",
 });
 
+const DEFAULT_TITLE = "Temu Waktu Gift";
+const DEFAULT_DESCRIPTION =
+  "Hadiah digital interaktif berbasis tautan untuk momen ulang tahun, anniversary, dan ucapan berkesan.";
+
 export const metadata: Metadata = {
-  title: "Temu Waktu Gift",
-  description:
-    "Hadiah digital interaktif berbasis tautan untuk momen ulang tahun, anniversary, dan ucapan berkesan.",
+  metadataBase: new URL(getSiteUrl()),
+  title: DEFAULT_TITLE,
+  description: DEFAULT_DESCRIPTION,
+  openGraph: {
+    type: "website",
+    locale: "id_ID",
+    siteName: "Temu Waktu Gift",
+    title: DEFAULT_TITLE,
+    description: DEFAULT_DESCRIPTION,
+    images: [
+      {
+        url: OG_DEFAULT_IMAGE_PATH,
+        width: OG_DEFAULT_IMAGE_WIDTH,
+        height: OG_DEFAULT_IMAGE_HEIGHT,
+        alt: "Temu Waktu Gift — Hadiah digital personal dalam satu tautan",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: DEFAULT_TITLE,
+    description: DEFAULT_DESCRIPTION,
+    images: [OG_DEFAULT_IMAGE_PATH],
+  },
 };
 
 export default function RootLayout({

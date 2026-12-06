@@ -53,3 +53,13 @@ Seluruh lagu library di bawah ini disintesis secara lokal dan orisinal khusus un
    - Simpan berkas MP3 berlisensi bebas redistribusi (mis. CC0 / CC-BY dengan atribusi jelas, disarankan `< 250 KB` untuk loop pendek atau dioptimalkan untuk web) ke `public/music/<nama-file>.mp3`.
    - Catat judul, pembuat, sumber, lisensi redistribusi, dan URL lisensi pada tabel di dokumen ini.
    - Tambahkan baris baru pada tab `Music` di Google Sheets dengan kolom `track_id`, `title`, `artist`, `license_source`, `license_url`, `file_path` (`/music/<nama-file>.mp3`), `mood`, `duration_sec`, dan `is_active` (`TRUE`), lalu rebuild/deploy ulang frontend agar berkas di `public/music/` ikut terpaket di `out/music/`.
+
+---
+
+## 4. Gambar Open Graph Statis (`public/og/`)
+
+Gambar pratinjau tautan Open Graph / Twitter Card dibuat secara internal dengan palet resmi preset `rose` (`DESIGN.md`) dan bebas dari data atau foto pribadi nyata.
+
+| Berkas | Dimensi | Deskripsi | Lisensi | Pembuat / Sumber |
+|---|---|---|---|---|
+| `public/og/og-default.png` | `1200×630` PNG | Gambar pratinjau OG generik Temu Waktu Gift (palet `rose`, ilustrasi amplop terbuka & pita tanpa data pribadi) | Hak cipta milik proyek Temu Waktu Gift (aset orisinal internal) | Dibuat orisinal untuk Temu Waktu Gift |
