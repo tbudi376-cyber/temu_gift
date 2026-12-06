@@ -1,148 +1,357 @@
+import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, Gift, Lock, MailOpen, Palette, Search } from "lucide-react";
+import { ChevronDown, Gift } from "lucide-react";
 import { ThemeProvider } from "@/components/gift/ThemeProvider";
+import { LandingPricingSection } from "@/components/marketing/LandingPricingSection";
+import { PublicConfigProvider } from "@/components/marketing/PublicConfigContext";
+import { SiteFooter } from "@/components/marketing/SiteFooter";
+import { SiteHeader } from "@/components/marketing/SiteHeader";
+import { LANDING_FAQS, LANDING_STEPS } from "@/lib/marketing";
+import {
+  OG_DEFAULT_IMAGE_HEIGHT,
+  OG_DEFAULT_IMAGE_PATH,
+  OG_DEFAULT_IMAGE_WIDTH,
+} from "@/lib/site-config";
 import { getAvailableTemplates } from "@/templates";
+import type { TemplateId } from "@/templates/types";
+
+const HOME_TITLE = "Temu Waktu Gift — Hadiah Digital Personal dalam Satu Tautan";
+const HOME_DESCRIPTION =
+  "Buat hadiah digital personal berbentuk pengalaman cerita interaktif untuk ulang tahun, anniversary, dan ucapan hangat. Tanpa akun, sekali bayar, siap dibuka dari WhatsApp.";
+
+export const metadata: Metadata = {
+  title: HOME_TITLE,
+  description: HOME_DESCRIPTION,
+  robots: {
+    index: true,
+    follow: true,
+  },
+  openGraph: {
+    type: "website",
+    locale: "id_ID",
+    siteName: "Temu Waktu Gift",
+    title: HOME_TITLE,
+    description: HOME_DESCRIPTION,
+    images: [
+      {
+        url: OG_DEFAULT_IMAGE_PATH,
+        width: OG_DEFAULT_IMAGE_WIDTH,
+        height: OG_DEFAULT_IMAGE_HEIGHT,
+        alt: HOME_TITLE,
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: HOME_TITLE,
+    description: HOME_DESCRIPTION,
+    images: [OG_DEFAULT_IMAGE_PATH],
+  },
+};
+
+const TEMPLATE_PREVIEW_ASSETS: Record<
+  TemplateId,
+  { src: string; alt: string }
+> = {
+  "birthday-story": {
+    src: "/demo/birthday-cake.svg",
+    alt: "Ilustrasi kue ulang tahun dengan lilin menyala untuk pratinjau template Cerita Ulang Tahun",
+  },
+  anniversary: {
+    src: "/demo/anniversary-hill.svg",
+    alt: "Ilustrasi perbukitan senja keemasan dengan bangku kayu untuk pratinjau template Cerita Anniversary",
+  },
+  "greeting-lite": {
+    src: "/demo/greeting-bouquet.svg",
+    alt: "Ilustrasi buket bunga berpita hangat untuk pratinjau template Ucapan Ringkas",
+  },
+};
 
 export default function HomePage() {
   const templates = getAvailableTemplates();
 
   return (
     <ThemeProvider theme={{ presetId: "rose", motion: "calm" }}>
-      <main className="mx-auto flex min-h-[100dvh] w-full max-w-2xl flex-col justify-center px-5 py-12 sm:px-8">
-        <section className="space-y-6">
-          <p className="inline-flex items-center gap-2 text-sm font-medium text-[var(--primary)]">
-            <Gift className="h-4 w-4" aria-hidden="true" />
-            <span>Temu Waktu Gift</span>
-          </p>
+      <PublicConfigProvider>
+        <div className="flex min-h-[100dvh] flex-col">
+          <SiteHeader />
 
-          <div className="space-y-3">
-            <h1 className="font-serif text-3xl font-semibold leading-tight text-[var(--text)] sm:text-4xl">
-              Hadiah digital personal dalam satu tautan
-            </h1>
-            <p className="max-w-xl text-base leading-relaxed text-[var(--muted)]">
-              Pilih template pengalaman gift yang paling pas—mulai dari cerita
-              ulang tahun berkuis, linimasa anniversary bergulir, hingga ucapan
-              ringkas yang hangat di layar ponsel.
-            </p>
-          </div>
-
-          <section aria-label="Pilihan template gift" className="space-y-3">
-            <h2 className="text-sm font-semibold uppercase tracking-wide text-[var(--muted)]">
-              Pilihan Template ({templates.length})
-            </h2>
-
-            <ul className="space-y-3">
-              {templates.map((template) => (
-                <li
-                  key={template.id}
-                  className="flex flex-col gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5"
-                >
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <h3 className="font-serif text-lg font-semibold text-[var(--text)]">
-                      {template.name}
-                    </h3>
-                    <p className="text-sm leading-relaxed text-[var(--muted)]">
-                      {template.description}
-                    </p>
-                  </div>
-
-                  <div className="flex shrink-0 flex-col gap-2 sm:flex-row sm:items-center">
-                    <Link
-                      href={`/demo/${template.id}`}
-                      className="inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-xl bg-[var(--primary)] px-4 py-2.5 text-sm font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
-                    >
-                      <span>Lihat Demo</span>
-                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                    </Link>
-
-                    <Link
-                      href={`/pesan/${template.id}`}
-                      className="inline-flex min-h-[48px] items-center justify-center rounded-xl border border-[var(--muted)]/70 bg-[var(--bg)] px-4 py-2.5 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
-                    >
-                      Pesan
-                    </Link>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </section>
-
-          <div>
-            <Link
-              href="/lacak"
-              className="inline-flex min-h-[44px] items-center gap-2 text-sm font-medium text-[var(--primary)] underline underline-offset-4 transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+          <main id="konten-utama" className="flex-1">
+            <section
+              aria-labelledby="hero-heading"
+              className="mx-auto w-full max-w-5xl px-4 pt-8 pb-12 sm:px-6 sm:pt-14 sm:pb-16"
             >
-              <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Lacak Status Order</span>
-            </Link>
-          </div>
-        </section>
+              <div className="grid gap-8 lg:grid-cols-12 lg:items-center lg:gap-10">
+                <div className="space-y-5 lg:col-span-7">
+                  <p className="inline-flex items-center gap-2 text-sm font-medium text-[var(--primary)]">
+                    <Gift className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>Temu Waktu Gift</span>
+                  </p>
 
-        <section
-          aria-label="Sorotan pengalaman gift"
-          className="mt-10 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6"
-        >
-          <ul className="divide-y divide-[var(--border)]">
-            <li className="flex items-start gap-3.5 pb-4">
-              <span
-                aria-hidden="true"
-                className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--bg)] text-[var(--primary)]"
-              >
-                <Palette className="h-4 w-4" />
-              </span>
-              <div>
-                <h2 className="text-base font-semibold text-[var(--text)]">
-                  5 Preset Tema &amp; 3 Gaya Gerak
+                  <h1
+                    id="hero-heading"
+                    className="font-serif text-[clamp(1.85rem,5vw,2.75rem)] font-semibold leading-[1.2] tracking-tight text-[var(--text)]"
+                  >
+                    Hadiah digital personal yang dibuka seperti surat di
+                    genggaman
+                  </h1>
+
+                  <p className="max-w-xl text-base leading-relaxed text-[var(--muted)] sm:text-lg">
+                    Susun cerita ulang tahun, linimasa anniversary, atau ucapan
+                    hangat langsung dari ponsel tanpa membuat akun. Setelah
+                    aktif, bagikan tautan pribadinya lewat WhatsApp agar
+                    penerima langsung menikmati kejutannya.
+                  </p>
+
+                  <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:items-center">
+                    <Link
+                      href="#template"
+                      className="inline-flex min-h-[48px] items-center justify-center rounded-xl bg-[var(--primary)] px-6 py-3 text-base font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
+                    >
+                      Pilih Template
+                    </Link>
+
+                    <Link
+                      href="/demo/birthday-story"
+                      className="inline-flex min-h-[48px] items-center justify-center rounded-xl border border-[var(--muted)]/70 bg-[var(--surface)] px-6 py-3 text-base font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
+                    >
+                      Coba Demo
+                    </Link>
+                  </div>
+
+                  <p className="text-xs leading-relaxed text-[var(--muted)] sm:text-sm">
+                    Tanpa instalasi aplikasi · Bisa dilindungi kata sandi ·
+                    Tersedia 5 tema warna
+                  </p>
+                </div>
+
+                <div className="lg:col-span-5">
+                  <figure className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src="/demo/birthday-cake.svg"
+                      alt="Ilustrasi kue ulang tahun dengan tiga lilin menyala dari demo template Cerita Ulang Tahun"
+                      width={800}
+                      height={600}
+                      loading="eager"
+                      className="aspect-[4/3] w-full rounded-xl border border-[var(--border)] object-cover"
+                    />
+
+                    <div className="mt-3 grid grid-cols-2 gap-3">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src="/demo/anniversary-hill.svg"
+                        alt="Ilustrasi perbukitan senja keemasan dari demo template Cerita Anniversary"
+                        width={800}
+                        height={600}
+                        loading="eager"
+                        className="aspect-[4/3] w-full rounded-xl border border-[var(--border)] object-cover"
+                      />
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src="/demo/greeting-bouquet.svg"
+                        alt="Ilustrasi buket bunga berpita hangat dari demo template Ucapan Ringkas"
+                        width={800}
+                        height={600}
+                        loading="eager"
+                        className="aspect-[4/3] w-full rounded-xl border border-[var(--border)] object-cover"
+                      />
+                    </div>
+
+                    <figcaption className="mt-3 text-center font-script text-xl text-[var(--primary)]">
+                      Contoh ilustrasi demo fiktif untuk tiga template
+                    </figcaption>
+                  </figure>
+                </div>
+              </div>
+            </section>
+
+            <section
+              id="cara-kerja"
+              aria-labelledby="cara-kerja-heading"
+              className="border-y border-[var(--border)] bg-[var(--surface)]/75 py-12 sm:py-16"
+            >
+              <div className="mx-auto w-full max-w-5xl px-4 sm:px-6">
+                <div className="max-w-2xl">
+                  <p className="text-sm font-medium text-[var(--primary)]">
+                    Cara Kerja
+                  </p>
+                  <h2
+                    id="cara-kerja-heading"
+                    className="mt-2 font-serif text-2xl font-semibold text-[var(--text)] sm:text-3xl"
+                  >
+                    Tiga langkah dari draf sampai siap dibagikan
+                  </h2>
+                  <p className="mt-2.5 text-base leading-relaxed text-[var(--muted)]">
+                    Semua pengisian dilakukan dari browser ponsel tanpa proses
+                    registrasi akun.
+                  </p>
+                </div>
+
+                <ol className="mt-8 grid gap-8 md:grid-cols-3">
+                  {LANDING_STEPS.map((step) => (
+                    <li
+                      key={step.number}
+                      className="border-t border-[var(--border)] pt-5"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="font-serif text-2xl font-semibold text-[var(--primary)]"
+                      >
+                        {step.number}
+                      </span>
+                      <h3 className="mt-2 text-lg font-semibold text-[var(--text)]">
+                        {step.title}
+                      </h3>
+                      <p className="mt-2 text-sm leading-relaxed text-[var(--muted)] sm:text-base">
+                        {step.description}
+                      </p>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            </section>
+
+            <section
+              id="template"
+              aria-labelledby="template-heading"
+              className="mx-auto w-full max-w-5xl px-4 py-12 sm:px-6 sm:py-16"
+            >
+              <div className="max-w-2xl">
+                <p className="text-sm font-medium text-[var(--primary)]">
+                  Katalog Template
+                </p>
+                <h2
+                  id="template-heading"
+                  className="mt-2 font-serif text-2xl font-semibold text-[var(--text)] sm:text-3xl"
+                >
+                  Pilih alur cerita sesuai momennya
                 </h2>
-                <p className="mt-1 text-sm leading-relaxed text-[var(--muted)]">
-                  Coba langsung tampilan Rose, Midnight Gold, Sage, Sunset,
-                  hingga Ocean di halaman demo interaktif.
+                <p className="mt-2.5 text-base leading-relaxed text-[var(--muted)]">
+                  Setiap template dapat dicoba lewat demo interaktif dengan
+                  lima pilihan tema warna dan tiga gaya gerak.
                 </p>
               </div>
-            </li>
 
-            <li className="flex items-start gap-3.5 py-4">
-              <span
-                aria-hidden="true"
-                className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--bg)] text-[var(--primary)]"
-              >
-                <MailOpen className="h-4 w-4" />
-              </span>
-              <div>
-                <h2 className="text-base font-semibold text-[var(--text)]">
-                  Alur Cerita Satu Momen Sekali Buka
-                </h2>
-                <p className="mt-1 text-sm leading-relaxed text-[var(--muted)]">
-                  Tersedia mode langkah demi langkah maupun cerita gulir
-                  berurutan, lengkap dengan pemutar musik latar opsional.
-                </p>
+              <div className="mt-8 grid gap-6 lg:grid-cols-3">
+                {templates.map((template) => {
+                  const preview = TEMPLATE_PREVIEW_ASSETS[template.id];
+                  const presentationLabel =
+                    template.presentation === "scroll"
+                      ? "Cerita bergulir"
+                      : "Langkah demi langkah";
+
+                  return (
+                    <article
+                      key={template.id}
+                      className="flex flex-col rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={preview.src}
+                        alt={preview.alt}
+                        width={800}
+                        height={600}
+                        loading="eager"
+                        className="aspect-[4/3] w-full rounded-xl border border-[var(--border)] object-cover"
+                      />
+
+                      <div className="mt-4 flex flex-wrap gap-2">
+                        <span className="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-xs font-medium text-[var(--text)]">
+                          {presentationLabel}
+                        </span>
+                        <span className="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-xs font-medium text-[var(--muted)]">
+                          Maks. {template.maxPhotos} foto
+                        </span>
+                      </div>
+
+                      <h3 className="mt-3 font-serif text-xl font-semibold text-[var(--text)]">
+                        {template.name}
+                      </h3>
+                      <p className="mt-2 text-sm leading-relaxed text-[var(--muted)] sm:text-base">
+                        {template.description}
+                      </p>
+
+                      <div className="mt-auto grid grid-cols-1 gap-2.5 pt-6 sm:grid-cols-2">
+                        <Link
+                          href={`/demo/${template.id}`}
+                          className="inline-flex min-h-[48px] items-center justify-center rounded-xl border border-[var(--muted)]/70 bg-[var(--bg)] px-4 py-2.5 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
+                        >
+                          Lihat Demo
+                        </Link>
+                        <Link
+                          href={`/pesan/${template.id}`}
+                          className="inline-flex min-h-[48px] items-center justify-center rounded-xl bg-[var(--primary)] px-4 py-2.5 text-sm font-medium text-[var(--on-primary)] transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
+                        >
+                          Buat Sekarang
+                        </Link>
+                      </div>
+                    </article>
+                  );
+                })}
               </div>
-            </li>
+            </section>
 
-            <li className="flex items-start gap-3.5 pt-4">
-              <span
-                aria-hidden="true"
-                className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--bg)] text-[var(--primary)]"
-              >
-                <Lock className="h-4 w-4" />
-              </span>
-              <div>
-                <h2 className="text-base font-semibold text-[var(--text)]">
-                  Opsi Layar Kunci Bersandi
-                </h2>
-                <p className="mt-1 text-sm leading-relaxed text-[var(--muted)]">
-                  Halaman hadiah dapat dilindungi kata sandi dan petunjuk
-                  khusus sebelum dibuka oleh penerima.
-                </p>
+            <LandingPricingSection />
+
+            <section
+              id="faq"
+              aria-labelledby="faq-heading"
+              className="border-t border-[var(--border)] py-12 sm:py-16"
+            >
+              <div className="mx-auto w-full max-w-5xl px-4 sm:px-6">
+                <div className="grid gap-8 lg:grid-cols-12 lg:gap-10">
+                  <div className="space-y-3 lg:col-span-4">
+                    <p className="text-sm font-medium text-[var(--primary)]">
+                      Pertanyaan Umum
+                    </p>
+                    <h2
+                      id="faq-heading"
+                      className="font-serif text-2xl font-semibold text-[var(--text)] sm:text-3xl"
+                    >
+                      Hal yang sering ditanyakan pembeli
+                    </h2>
+                    <p className="text-sm leading-relaxed text-[var(--muted)] sm:text-base">
+                      Masih ingin memeriksa perkembangan order yang sudah
+                      dikirim?
+                    </p>
+                    <div className="pt-1">
+                      <Link
+                        href="/lacak"
+                        className="inline-flex min-h-[44px] items-center text-sm font-medium text-[var(--primary)] underline underline-offset-4 transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                      >
+                        Lacak Status Order
+                      </Link>
+                    </div>
+                  </div>
+
+                  <div className="lg:col-span-8">
+                    {LANDING_FAQS.map((faq) => (
+                      <details
+                        key={faq.question}
+                        className="group border-b border-[var(--border)] py-1 first:border-t"
+                      >
+                        <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-4 py-3.5 text-left text-base font-medium text-[var(--text)] transition-colors hover:text-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] [&::-webkit-details-marker]:hidden motion-reduce:transition-none">
+                          <span>{faq.question}</span>
+                          <ChevronDown
+                            className="h-4 w-4 shrink-0 text-[var(--muted)] transition-transform duration-200 group-open:rotate-180 motion-reduce:transition-none"
+                            aria-hidden="true"
+                          />
+                        </summary>
+                        <p className="pr-6 pb-4 text-sm leading-relaxed text-[var(--muted)] sm:text-base">
+                          {faq.answer}
+                        </p>
+                      </details>
+                    ))}
+                  </div>
+                </div>
               </div>
-            </li>
-          </ul>
-        </section>
+            </section>
+          </main>
 
-        <footer className="mt-8 text-xs text-[var(--muted)]">
-          Temu Waktu Gift, hadiah digital personal dalam satu tautan.
-        </footer>
-      </main>
+          <SiteFooter />
+        </div>
+      </PublicConfigProvider>
     </ThemeProvider>
   );
 }

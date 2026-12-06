@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef } from "react";
-import { ShieldCheck, X } from "lucide-react";
+import { ExternalLink, ShieldCheck, X } from "lucide-react";
 
 export interface TermsSummaryModalProps {
   isOpen: boolean;
@@ -209,6 +209,27 @@ export function TermsSummaryModal({
           <p className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-xs leading-relaxed text-[var(--muted)]">
             Catatan: teks di atas merupakan ringkasan draf kerangka Syarat Layanan dan Kebijakan Privasi Temu Waktu Gift (bukan nasihat hukum).
           </p>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <a
+              href="/syarat"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[var(--muted)]/70 bg-[var(--bg)] px-3.5 py-2 text-xs font-medium text-[var(--primary)] underline underline-offset-4 transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+            >
+              <span>Baca Draf Syarat Layanan</span>
+              <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            </a>
+            <a
+              href="/privasi"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[var(--muted)]/70 bg-[var(--bg)] px-3.5 py-2 text-xs font-medium text-[var(--primary)] underline underline-offset-4 transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+            >
+              <span>Baca Draf Kebijakan Privasi</span>
+              <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            </a>
+          </div>
         </div>
 
         <footer className="border-t border-[var(--border)] px-5 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))]">
