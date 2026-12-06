@@ -1,7 +1,7 @@
 # Handoff Fase 5 — Rilis (Landing Page, Legal Draf, OG Statis, 404, `[MED-2]`, Uji Beban & Sanitasi)
 
 **Tanggal:** 6 Desember 2026  
-**Cabang:** `fase-5` (basis: `master` @ `cacbe8d`, dipertahankan tanpa merge/push otomatis)  
+**Cabang:** `fase-5` -> digabung lokal ke `master` (tanpa `git push` ke remote)  
 **Status Code Review:** **Approved** (`cacbe8d..9488c4a`: 0 Critical, 0 Important; putaran perbaikan minor `da90570` seluruhnya **ADDRESSED** tanpa regresi)  
 **Status Backend Live Teruji:** Apps Script Web App **`@11`** (`AKfycbwDRdAlGgAmqfkFzDdbgUNAv2mrw-nYg3nU0wDeHciFQdciADtZejxcteCdoCMWbMIa`) — sudah mendukung verifikasi Cloudflare Turnstile fail-closed/bypass sehingga tidak memerlukan perubahan kode backend pada Fase 5.
 
@@ -39,7 +39,8 @@
 - `d8c3d76` — `feat(security): defer createOrder until buyer interaction and add optional Turnstile widget (MED-2)`
 - `9488c4a` — `polish(ui): apply impeccable audit, harden, and polish across release surfaces`
 - `da90570` — `fix(fase-5): harden modal dismiss guard, bootstrap error catch, and test coverage`
-- Plus commit dokumentasi akhir Fase 5 (`docs/plans/fase-5.md`, `docs/DECISIONS.md`, `docs/handoff/fase-5.md`).
+- `5650076` — `docs(fase-5): record plan, release decisions, load test, sanitization, and handoff`
+- Commit pembaruan verifikasi pratinjau Cloudflare Pages & uji manual seluler sebelum merge lokal ke `master`.
 
 ---
 
@@ -58,6 +59,8 @@
 | Verifikasi Sanitasi Penuh (§D) | **LULUS** | `0` nama nyata, `0` media pribadi, `0` aset karakter pihak ketiga, `0` URL repo lama, `0` rahasia tercommit di seluruh repo & riwayat git |
 | Whole-Branch Code Review & Re-Review | **Approved** | `0` Critical, `0` Important; seluruh perbaikan minor (`da90570`) **ADDRESSED** |
 | Tinjauan Arsitektur Akhir (`improve-codebase-architecture`) | **0 Blocker Pra-Rilis** | Laporan di `/data/user/0/com.agy/files/usr/tmp/architecture-review-fase5.html`; 4 kandidat pendalaman ditunda pasca-rilis |
+| Deploy Pratinjau Cloudflare Pages (`fase-5`) | **Live & Terverifikasi** | `https://fase-5.temu-waktu-gift-spike.pages.dev` (`1976fb3f`); 9 rute HTTP status/header terverifikasi (sub-domain pratinjau `*.pages.dev` menambah `x-robots-tag: noindex` dari kebijakan pratinjau Cloudflare) |
+| Uji Manual Perangkat Seluler (HP) | **Lulus (Pemilik)** | Dikonfirmasi langsung oleh pemilik proyek pada build pratinjau `fase-5` |
 
 ---
 
@@ -79,7 +82,7 @@ Status jujur per 6 Desember 2026:
 
 ## 5. Hal yang Belum Bisa Diuji Otomatis
 
-1. **Uji perangkat nyata iOS Safari & WhatsApp in-app browser** pada halaman landing baru (`/`), legal (`/syarat`, `/privasi`), `404`, penundaan `createOrder` (`/pesan/[templateId]`), serta rendering kartu OG `og-default.png` saat tautan produksi dibagikan di WhatsApp.
+1. **Verifikasi akhir di domain produksi final & iOS Safari / WhatsApp card scraper:** Uji manual pratinjau `fase-5` di HP sudah lulus oleh pemilik, namun penyegaran kartu OG `og-default.png` dan `index, follow` penuh pada domain produksi custom (di luar subdomain pratinjau `*.pages.dev`) tetap perlu dicek saat rilis produksi.
 2. **Uji live widget Cloudflare Turnstile** dengan `NEXT_PUBLIC_TURNSTILE_SITE_KEY` & `TURNSTILE_SECRET` terisi (sebelumnya diverifikasi secara unit & mock di Chromium dengan skrip terblokir, belum dengan kunci Cloudflare aktif).
 3. **Status `"ready"` `PublicConfigProvider` secara live di browser** terhadap URL produksi `/exec` yang sudah memiliki `admin_wa`, `price_idr`, dan `musicTracks` final.
 
