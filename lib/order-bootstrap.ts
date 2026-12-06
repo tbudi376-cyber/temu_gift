@@ -264,22 +264,44 @@ export async function bootstrapOrderWizardInitial(input: {
   const storedDraft = input.storage.readActiveDraft(input.template.id);
 
   if (!storedDraft) {
-    const configRes = await input.api.getPublicConfig();
-    return {
-      status: "awaiting_start",
-      config: configRes.ok ? configRes.data : null,
-      configWarning: configRes.ok ? null : CONFIG_WARNING_MESSAGE,
-      notice: null,
-    };
+    try {
+      const configRes = await input.api.getPublicConfig();
+      return {
+        status: "awaiting_start",
+        config: configRes.ok ? configRes.data : null,
+        configWarning: configRes.ok ? null : CONFIG_WARNING_MESSAGE,
+        notice: null,
+      };
+    } catch {
+      return {
+        status: "awaiting_start",
+        config: null,
+        configWarning: CONFIG_WARNING_MESSAGE,
+        notice: null,
+      };
+    }
   }
 
-  const [configRes, orderRes] = await Promise.all([
-    input.api.getPublicConfig(),
-    input.api.getOrder({
-      orderCode: storedDraft.orderCode,
-      token: storedDraft.manageToken,
-    }),
-  ]);
+  let configRes: Awaited<ReturnType<typeof input.api.getPublicConfig>>;
+  let orderRes: Awaited<ReturnType<typeof input.api.getOrder>>;
+  try {
+    [configRes, orderRes] = await Promise.all([
+      input.api.getPublicConfig(),
+      input.api.getOrder({
+        orderCode: storedDraft.orderCode,
+        token: storedDraft.manageToken,
+      }),
+    ]);
+  } catch {
+    return {
+      status: "error",
+      message:
+        "Gagal menghubungi layanan. Periksa koneksi internet lalu coba lagi.",
+      canAbandonStoredDraft: Boolean(storedDraft),
+      config: null,
+      configWarning: CONFIG_WARNING_MESSAGE,
+    };
+  }
 
   const config = configRes.ok ? configRes.data : null;
   const configWarning = configRes.ok ? null : CONFIG_WARNING_MESSAGE;
@@ -388,12 +410,9 @@ export async function startNewOrderSession(input: {
     manageToken: created.data.manageToken,
   });
 
-  if (
-    input.previousOrderCode &&
-    input.previousOrderCode.trim().length > 0 &&
-    input.previousOrderCode !== created.data.orderCode
-  ) {
-    input.storage.clearDraftCache(input.previousOrderCode);
+  const prevCode = input.previousOrderCode?.trim() ?? "";
+  if (prevCode.length > 0 && prevCode !== created.data.orderCode) {
+    input.storage.clearDraftCache(prevCode);
   }
 
   return {

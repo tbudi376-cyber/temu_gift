@@ -174,6 +174,8 @@ export function TurnstileWidget({
           widgetIdRef.current = null;
         }
 
+        onTokenChangeRef.current("");
+        setLoadError(null);
         widgetIdRef.current = window.turnstile.render(container, {
           sitekey: resolvedSiteKey,
           theme,
@@ -215,6 +217,7 @@ export function TurnstileWidget({
           // Abaikan error pembersihan saat widget sudah tidak ada di DOM.
         }
       }
+      onTokenChangeRef.current("");
     };
   }, [enabled, resolvedSiteKey, theme, reloadAttempt]);
 
@@ -234,6 +237,7 @@ export function TurnstileWidget({
       } catch {
         // Abaikan bila widget belum siap atau sudah terlepas.
       }
+      setLoadError(null);
       onTokenChangeRef.current("");
     }
   }, [enabled, resetKey]);

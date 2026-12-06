@@ -54,6 +54,7 @@ export function ReportDialog({ publicId }: ReportDialogProps) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const doneCloseButtonRef = useRef<HTMLButtonElement | null>(null);
+  const isSubmittingRef = useRef(false);
 
   const [isOpen, setIsOpen] = useState(false);
   const [selectedReason, setSelectedReason] = useState<ReportReason | "">("");
@@ -73,6 +74,7 @@ export function ReportDialog({ publicId }: ReportDialogProps) {
     setHoneypot("");
     setErrorMessage(null);
     setSubmittedReport(null);
+    isSubmittingRef.current = false;
     setIsSubmitting(false);
     setTurnstileToken("");
     setTurnstileResetKey((prev) => prev + 1);
@@ -80,8 +82,15 @@ export function ReportDialog({ publicId }: ReportDialogProps) {
   };
 
   const handleClose = () => {
+    if (isSubmittingRef.current || isSubmitting) {
+      return;
+    }
     setIsOpen(false);
   };
+
+  useEffect(() => {
+    isSubmittingRef.current = isSubmitting;
+  }, [isSubmitting]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -101,7 +110,9 @@ export function ReportDialog({ publicId }: ReportDialogProps) {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
-        setIsOpen(false);
+        if (!isSubmittingRef.current) {
+          setIsOpen(false);
+        }
         return;
       }
 
@@ -191,6 +202,7 @@ export function ReportDialog({ publicId }: ReportDialogProps) {
       return;
     }
 
+    isSubmittingRef.current = true;
     setIsSubmitting(true);
     setErrorMessage(null);
 
@@ -228,6 +240,7 @@ export function ReportDialog({ publicId }: ReportDialogProps) {
       setTurnstileToken("");
       setTurnstileResetKey((prev) => prev + 1);
     } finally {
+      isSubmittingRef.current = false;
       setIsSubmitting(false);
     }
   };
@@ -299,8 +312,9 @@ export function ReportDialog({ publicId }: ReportDialogProps) {
                 ref={closeButtonRef}
                 type="button"
                 onClick={handleClose}
+                disabled={isSubmitting}
                 aria-label="Tutup dialog laporan"
-                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[var(--muted)]/70 bg-[var(--bg)] text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
+                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[var(--muted)]/70 bg-[var(--bg)] text-[var(--text)] transition-colors hover:border-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>

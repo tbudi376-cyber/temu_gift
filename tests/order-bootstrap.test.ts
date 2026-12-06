@@ -356,6 +356,86 @@ describe("order-bootstrap", () => {
     }
   });
 
+  it("menghasilkan configWarning non-null saat getPublicConfig mengembalikan ok: false", async () => {
+    const template = makeTemplate();
+    const storage = makeMemoryStorage(null);
+    const getPublicConfig = vi.fn<GiftApi["getPublicConfig"]>(async () => ({
+      ok: false,
+      error: { code: "INTERNAL", message: "Konfigurasi gagal dimuat." },
+    }));
+    const getOrder = vi.fn<GiftApi["getOrder"]>();
+
+    const outcome = await bootstrapOrderWizardInitial({
+      template,
+      api: { getPublicConfig, getOrder },
+      storage,
+    });
+
+    expect(outcome.status).toBe("awaiting_start");
+    expect(outcome.config).toBeNull();
+    expect(outcome.configWarning).not.toBeNull();
+    expect(typeof outcome.configWarning).toBe("string");
+    expect(outcome.configWarning!.trim().length).toBeGreaterThan(0);
+  });
+
+  it("menangani penolakan tak terduga dari api.getOrder tanpa melempar error", async () => {
+    const template = makeTemplate();
+    const storage = makeMemoryStorage({
+      orderCode: "TW-REJECT01",
+      manageToken: "tok-reject",
+    });
+    const getPublicConfig = vi.fn<GiftApi["getPublicConfig"]>(async () => ({
+      ok: true,
+      data: TEST_CONFIG,
+    }));
+    const getOrder = vi.fn<GiftApi["getOrder"]>(async () => {
+      throw new Error("Network failure");
+    });
+
+    const outcome = await bootstrapOrderWizardInitial({
+      template,
+      api: { getPublicConfig, getOrder },
+      storage,
+    });
+
+    expect(storage.clearActiveDraft).not.toHaveBeenCalled();
+    expect(outcome).toEqual({
+      status: "error",
+      message:
+        "Gagal menghubungi layanan. Periksa koneksi internet lalu coba lagi.",
+      canAbandonStoredDraft: true,
+      config: null,
+      configWarning:
+        "Daftar musik belum sempat dimuat. Anda tetap dapat mengisi formulir atau memilih tautan Spotify/YouTube.",
+    });
+  });
+
+  it("startNewOrderSession mengembalikan ok: false dan tidak menulis atau menghapus storage saat api.createOrder gagal", async () => {
+    const template = makeTemplate();
+    const storage = makeMemoryStorage(null);
+    const createOrder = vi.fn<GiftApi["createOrder"]>(async () => ({
+      ok: false,
+      error: { code: "SERVER_BUSY", message: "Layanan sedang sibuk." },
+    }));
+
+    const outcome = await startNewOrderSession({
+      template,
+      config: TEST_CONFIG,
+      api: { createOrder },
+      storage,
+      turnstileEnabled: false,
+      previousOrderCode: "TW-OLD00001",
+    });
+
+    expect(createOrder).toHaveBeenCalledTimes(1);
+    expect(storage.writeActiveDraft).not.toHaveBeenCalled();
+    expect(storage.clearDraftCache).not.toHaveBeenCalled();
+    expect(outcome).toEqual({
+      ok: false,
+      message: "Layanan sedang sibuk.",
+    });
+  });
+
   it("createBrowserOrderDraftStorage aman saat dipanggil di lingkungan SSR tanpa window", () => {
     const storage = createBrowserOrderDraftStorage();
     expect(storage.readActiveDraft("birthday-story")).toBeNull();
@@ -369,5 +449,56 @@ describe("order-bootstrap", () => {
       storage.clearActiveDraft("birthday-story", "TW-1"),
     ).not.toThrow();
     expect(() => storage.clearDraftCache("TW-1")).not.toThrow();
+  });
+
+  it("createBrowserOrderDraftStorage melakukan round-trip writeActiveDraft, readActiveDraft, clearDraftCache, dan clearActiveDraft", () => {
+    const originalWindowDescriptor = Object.getOwnPropertyDescriptor(
+      globalThis,
+      "window",
+    );
+    const store = new Map<string, string>();
+    const mockLocalStorage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        store.set(key, value);
+      },
+      removeItem: (key: string) => {
+        store.delete(key);
+      },
+    };
+
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      writable: true,
+      value: { localStorage: mockLocalStorage },
+    });
+
+    try {
+      const storage = createBrowserOrderDraftStorage();
+
+      storage.writeActiveDraft("birthday-story", {
+        orderCode: "TW-ROUND01",
+        manageToken: "tok-round-1",
+      });
+      expect(storage.readActiveDraft("birthday-story")).toEqual({
+        orderCode: "TW-ROUND01",
+        manageToken: "tok-round-1",
+      });
+
+      mockLocalStorage.setItem("twg_draft_cache_TW-OLD99", '{"step":2}');
+      storage.clearDraftCache("  TW-OLD99  ");
+      expect(mockLocalStorage.getItem("twg_draft_cache_TW-OLD99")).toBeNull();
+
+      mockLocalStorage.setItem("twg_draft_cache_TW-ROUND01", '{"step":3}');
+      storage.clearActiveDraft("birthday-story", "TW-ROUND01");
+      expect(storage.readActiveDraft("birthday-story")).toBeNull();
+      expect(mockLocalStorage.getItem("twg_draft_cache_TW-ROUND01")).toBeNull();
+    } finally {
+      if (originalWindowDescriptor) {
+        Object.defineProperty(globalThis, "window", originalWindowDescriptor);
+      } else {
+        delete (globalThis as { window?: unknown }).window;
+      }
+    }
   });
 });
