@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import confetti from "canvas-confetti";
 import { GiftBrandFooter } from "@/components/gift/GiftPrimitives";
 import { useGiftTheme } from "@/components/gift/ThemeProvider";
+import { fireConfetti, resetConfetti } from "@/lib/confetti";
 
 export interface ClosingSectionProps {
   headline: string;
@@ -49,17 +49,13 @@ export function ClosingSection({
         if (entries.some((entry) => entry.isIntersecting)) {
           hasCelebratedRef.current = true;
           observer.disconnect();
-          try {
-            void confetti({
-              particleCount: 48,
-              spread: 64,
-              origin: { y: 0.7 },
-              colors,
-              disableForReducedMotion: true,
-            });
-          } catch {
-            // Abaikan bila canvas tidak tersedia
-          }
+          fireConfetti({
+            particleCount: 48,
+            spread: 64,
+            origin: { y: 0.7 },
+            colors,
+            disableForReducedMotion: true,
+          });
         }
       },
       { threshold: 0.35 },
@@ -68,11 +64,7 @@ export function ClosingSection({
     observer.observe(target);
     return () => {
       observer.disconnect();
-      try {
-        confetti.reset();
-      } catch {
-        // Abaikan bila canvas tidak tersedia
-      }
+      resetConfetti();
     };
   }, [shouldReduceMotion, theme.tokens.primary, theme.tokens.accent]);
 

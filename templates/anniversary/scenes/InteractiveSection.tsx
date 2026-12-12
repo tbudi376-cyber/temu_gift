@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import confetti from "canvas-confetti";
 import { Heart } from "lucide-react";
+import { fireConfetti, resetConfetti } from "@/lib/confetti";
 import {
   GiftPaperCard,
   GiftPrimaryButton,
@@ -69,24 +69,16 @@ export function InteractiveSection({
     }
 
     const colors = [theme.tokens.primary, theme.tokens.accent];
-    try {
-      void confetti({
-        particleCount: 42,
-        spread: 60,
-        origin: { y: 0.65 },
-        colors,
-        disableForReducedMotion: true,
-      });
-    } catch {
-      // Abaikan bila canvas tidak tersedia
-    }
+    fireConfetti({
+      particleCount: 42,
+      spread: 60,
+      origin: { y: 0.65 },
+      colors,
+      disableForReducedMotion: true,
+    });
 
     return () => {
-      try {
-        confetti.reset();
-      } catch {
-        // Abaikan bila canvas tidak tersedia
-      }
+      resetConfetti();
     };
   }, [
     answeredYes,

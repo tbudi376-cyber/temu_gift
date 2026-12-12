@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import confetti from "canvas-confetti";
 import { motion, useReducedMotion } from "framer-motion";
 import { Image as ImageIcon } from "lucide-react";
+import { fireConfetti, resetConfetti } from "@/lib/confetti";
 import {
   GiftBrandFooter,
   GiftMediaFrame,
@@ -50,27 +50,19 @@ export function FinaleScene({
       if (cancelled) {
         return;
       }
-      try {
-        void confetti({
-          particleCount: 55,
-          spread: 68,
-          origin: { y: 0.62 },
-          colors,
-          disableForReducedMotion: true,
-        });
-      } catch {
-        // Abaikan bila canvas tidak tersedia di lingkungan uji
-      }
+      fireConfetti({
+        particleCount: 55,
+        spread: 68,
+        origin: { y: 0.62 },
+        colors,
+        disableForReducedMotion: true,
+      });
     }, 220);
 
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
-      try {
-        confetti.reset();
-      } catch {
-        // Abaikan bila canvas tidak tersedia
-      }
+      resetConfetti();
     };
   }, [shouldReduceMotion, giftTheme.tokens.primary, giftTheme.tokens.accent]);
 

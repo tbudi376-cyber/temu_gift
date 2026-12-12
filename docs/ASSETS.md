@@ -56,10 +56,11 @@ Seluruh lagu library di bawah ini disintesis secara lokal dan orisinal khusus un
 
 ---
 
-## 4. Gambar Open Graph Statis (`public/og/`)
+## 4. Gambar Open Graph Statis (`public/og/`) & Ikon Aplikasi (`app/`)
 
-Gambar pratinjau tautan Open Graph / Twitter Card dibuat secara internal dengan palet resmi preset `rose` (`DESIGN.md`) dan bebas dari data atau foto pribadi nyata.
+Gambar pratinjau tautan Open Graph / Twitter Card dan ikon situs dibuat secara internal dengan palet resmi preset `rose` (`DESIGN.md`) dan bebas dari data atau foto pribadi nyata.
 
 | Berkas | Dimensi | Deskripsi | Lisensi | Pembuat / Sumber |
 |---|---|---|---|---|
 | `public/og/og-default.png` | `1200×630` PNG | Gambar pratinjau OG generik Temu Waktu Gift (palet `rose`, ilustrasi amplop terbuka & pita tanpa data pribadi) | Hak cipta milik proyek Temu Waktu Gift (aset orisinal internal) | Dibuat orisinal untuk Temu Waktu Gift |
+| `app/icon.svg` | `32×32` viewBox SVG | Ikon tab/favicon Temu Waktu Gift (palet `rose`, amplop tertutup dengan aksen segel tanpa aset eksternal) | Hak cipta milik proyek Temu Waktu Gift (aset orisinal internal) | Dibuat orisinal untuk Temu Waktu Gift |

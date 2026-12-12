@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect } from "react";
-import confetti from "canvas-confetti";
 import { motion, useReducedMotion } from "framer-motion";
 import { GiftBrandFooter } from "@/components/gift/GiftPrimitives";
 import { useGiftTheme } from "@/components/gift/ThemeProvider";
+import { fireConfetti, resetConfetti } from "@/lib/confetti";
 import {
   getGreetingOccasionMeta,
   type GreetingLiteContent,
@@ -37,27 +37,19 @@ export function ClosingScene({
       if (cancelled) {
         return;
       }
-      try {
-        void confetti({
-          particleCount: 40,
-          spread: 58,
-          origin: { y: 0.65 },
-          colors,
-          disableForReducedMotion: true,
-        });
-      } catch {
-        // Abaikan bila canvas tidak tersedia di lingkungan uji
-      }
+      fireConfetti({
+        particleCount: 40,
+        spread: 58,
+        origin: { y: 0.65 },
+        colors,
+        disableForReducedMotion: true,
+      });
     }, 200);
 
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
-      try {
-        confetti.reset();
-      } catch {
-        // Abaikan bila canvas tidak tersedia
-      }
+      resetConfetti();
     };
   }, [
     allowConfetti,
