@@ -3,19 +3,20 @@
 import { useEffect, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { Image as ImageIcon } from "lucide-react";
-import { fireConfetti, resetConfetti } from "@/lib/confetti";
-import {
-  GiftBrandFooter,
-  GiftMediaFrame,
-} from "@/components/gift/GiftPrimitives";
+import { GiftBrandFooter } from "@/components/gift/GiftPrimitives";
+import { KeepsakeCard } from "@/components/gift/KeepsakeCard";
+import { ScratchPolaroid } from "@/components/gift/ScratchPolaroid";
 import { useGiftTheme } from "@/components/gift/ThemeProvider";
+import { fireConfetti, resetConfetti } from "@/lib/confetti";
+import { playSfx } from "@/lib/sfx";
 import type { BirthdayStoryContent } from "@/templates/birthday-story/schema";
 import type { SceneProps } from "@/templates/types";
 
 const NEUTRAL_PHOTO_ALT = "Foto kenangan ulang tahun";
 
 /**
- * Scene penutup dengan bingkai polaroid, pemilih foto, konfeti terhormat gerak, dan credit brand.
+ * Scene penutup `birthday-story` dengan polaroid gosok interaktif,
+ * pemilih foto thumbnail, tiket perayaan keepsake, konfeti, dan footer Temu Waktu.
  */
 export function FinaleScene({
   content,
@@ -34,6 +35,7 @@ export function FinaleScene({
       : 0;
 
   const [activePhotoIndex, setActivePhotoIndex] = useState(initialPhotoIndex);
+  const [hasUnlockedPolaroid, setHasUnlockedPolaroid] = useState(false);
   const [failedAssetIds, setFailedAssetIds] = useState<Record<string, boolean>>(
     {},
   );
@@ -50,6 +52,7 @@ export function FinaleScene({
       if (cancelled) {
         return;
       }
+      playSfx("celebrate");
       fireConfetti({
         particleCount: 55,
         spread: 68,
@@ -102,10 +105,13 @@ export function FinaleScene({
     );
   };
 
+  const recipientDisplay =
+    content.recipient.nickname.trim() || content.recipient.name.trim();
+
   return (
     <section
       aria-labelledby="finale-headline"
-      className="mx-auto flex w-full max-w-lg flex-col items-center pt-2 pb-24 text-center"
+      className="gift-paper-dots mx-auto flex w-full max-w-lg flex-col items-center rounded-3xl px-2 pt-3 pb-24 text-center"
     >
       <motion.h1
         id="finale-headline"
@@ -116,12 +122,12 @@ export function FinaleScene({
             ? { duration: 0.01 }
             : { duration: giftTheme.motionConfig.durationSec, ease: easeTuple }
         }
-        className="break-words font-serif text-3xl font-semibold leading-tight text-[var(--text)] sm:text-4xl"
+        className="break-words font-playful text-3xl font-semibold leading-tight text-[var(--text)] sm:text-4xl"
       >
         {headline}
       </motion.h1>
 
-      <motion.figure
+      <motion.div
         initial={shouldReduceMotion ? false : { opacity: 0, y: 14 }}
         animate={{ opacity: 1, y: 0 }}
         transition={
@@ -129,34 +135,40 @@ export function FinaleScene({
             ? { duration: 0.01 }
             : {
                 duration: giftTheme.motionConfig.durationSec,
-                delay: 0.1,
+                delay: 0.08,
                 ease: easeTuple,
               }
         }
-        className={[
-          "mt-7 w-full max-w-sm rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3.5 pb-5 sm:p-4 sm:pb-6",
-          giftTheme.preset.isDark
-            ? "ring-1 ring-[var(--border)]"
-            : "shadow-md",
-        ].join(" ")}
+        className="mt-7 w-full"
       >
-        <GiftMediaFrame
+        <ScratchPolaroid
           src={isImageBroken ? undefined : rawPhotoUrl}
           alt={photoAlt}
+          caption={displayCaption}
+          badge={photos.length > 0 ? `Foto ${safeActiveIndex + 1}` : undefined}
+          tilt="left"
+          scratchable={!hasUnlockedPolaroid}
+          initiallyRevealed={hasUnlockedPolaroid}
           fallbackText="Kenangan manis di hari spesialmu."
+          onRevealed={() => {
+            setHasUnlockedPolaroid(true);
+            if (!shouldReduceMotion) {
+              fireConfetti({
+                particleCount: 36,
+                spread: 56,
+                origin: { y: 0.55 },
+                colors: [giftTheme.tokens.primary, giftTheme.tokens.accent],
+                disableForReducedMotion: true,
+              });
+            }
+          }}
           onError={() => {
             if (activePhoto) {
               markAssetFailed(activePhoto.assetId);
             }
           }}
         />
-
-        {displayCaption ? (
-          <figcaption className="mt-4 break-words px-2 font-script text-xl leading-snug text-[var(--text)] sm:text-2xl">
-            {displayCaption}
-          </figcaption>
-        ) : null}
-      </motion.figure>
+      </motion.div>
 
       {photos.length > 1 ? (
         <nav
@@ -175,7 +187,10 @@ export function FinaleScene({
               <button
                 key={`${photo.assetId}-${index}`}
                 type="button"
-                onClick={() => setActivePhotoIndex(index)}
+                onClick={() => {
+                  playSfx("tap");
+                  setActivePhotoIndex(index);
+                }}
                 aria-label={thumbLabel}
                 aria-pressed={isSelected}
                 className={[
@@ -205,7 +220,27 @@ export function FinaleScene({
         </nav>
       ) : null}
 
-      <GiftBrandFooter onRestart={onRestart} />
+      <div className="mt-8 w-full">
+        <KeepsakeCard
+          variant="ticket"
+          badge="KADO ULANG TAHUN"
+          headline={headline}
+          recipientName={recipientDisplay}
+          senderName={content.sender.name}
+          signature={content.scenes.letter.signature.trim() || undefined}
+        />
+      </div>
+
+      <GiftBrandFooter
+        onRestart={
+          onRestart
+            ? () => {
+                playSfx("tap");
+                onRestart();
+              }
+            : undefined
+        }
+      />
     </section>
   );
 }
