@@ -8,6 +8,7 @@ import {
   GiftPrimaryButton,
 } from "@/components/gift/GiftPrimitives";
 import { useGiftTheme } from "@/components/gift/ThemeProvider";
+import { playSfx, triggerHaptic } from "@/lib/sfx";
 
 export interface UnlockSubmitResult {
   ok: boolean;
@@ -37,6 +38,14 @@ export function UnlockScene({
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [shakeNonce, setShakeNonce] = useState(0);
+
+  const triggerErrorFeedback = (message: string) => {
+    setErrorMessage(message);
+    setShakeNonce((prev) => prev + 1);
+    playSfx("error");
+    triggerHaptic([30, 40, 30]);
+  };
 
   const trimmedHint = hint.trim();
   const trimmedRecipient = recipientName?.trim();
@@ -55,7 +64,7 @@ export function UnlockScene({
     }
 
     if (password.trim().length === 0) {
-      setErrorMessage("Masukkan kata sandi terlebih dahulu.");
+      triggerErrorFeedback("Masukkan kata sandi terlebih dahulu.");
       return;
     }
 
@@ -64,21 +73,22 @@ export function UnlockScene({
 
     try {
       const result = await onSubmitPassword(password);
-      if (!result.ok) {
-        if (result.rateLimited) {
-          setErrorMessage(
-            result.errorMessage?.trim() ||
-              "Terlalu banyak percobaan. Tunggu sebentar sebelum mencoba lagi.",
-          );
-        } else {
-          setErrorMessage(
-            result.errorMessage?.trim() ||
-              "Kata sandi belum cocok. Coba periksa kembali, ya.",
-          );
-        }
+      if (result.ok) {
+        playSfx("envelopeOpen");
+        triggerHaptic(20);
+      } else if (result.rateLimited) {
+        triggerErrorFeedback(
+          result.errorMessage?.trim() ||
+            "Terlalu banyak percobaan. Tunggu sebentar sebelum mencoba lagi.",
+        );
+      } else {
+        triggerErrorFeedback(
+          result.errorMessage?.trim() ||
+            "Kata sandi belum cocok. Coba periksa kembali, ya.",
+        );
       }
     } catch {
-      setErrorMessage(
+      triggerErrorFeedback(
         "Terjadi kendala saat memeriksa kata sandi. Silakan coba lagi.",
       );
     } finally {
@@ -87,7 +97,7 @@ export function UnlockScene({
   };
 
   return (
-    <main className="mx-auto flex min-h-[100dvh] w-full max-w-xl flex-col items-center justify-center px-5 pt-8 pb-28">
+    <main className="gift-paper-dots mx-auto flex min-h-[100dvh] w-full max-w-xl flex-col items-center justify-center px-5 pt-8 pb-28">
       <motion.div
         initial={shouldReduceMotion ? false : { opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
@@ -106,22 +116,49 @@ export function UnlockScene({
         }
         className="w-full max-w-md"
       >
-        <GiftPaperCard
-          as="section"
-          elevation="subtle"
-          aria-labelledby="unlock-heading"
-          className="w-full"
+        <div
+          key={shouldReduceMotion ? "static" : `shake-${shakeNonce}`}
+          className={
+            !shouldReduceMotion && shakeNonce > 0 ? "animate-gift-shake" : ""
+          }
         >
-          <div className="mb-6 flex flex-col items-center border-b border-[var(--border)] pb-6 text-center">
+          <GiftPaperCard
+            as="section"
+            elevation="subtle"
+            padding="none"
+            aria-labelledby="unlock-heading"
+            className="w-full overflow-hidden"
+          >
+            {/* Aksen lipatan flap amplop di bagian atas kartu */}
             <div
               aria-hidden="true"
-              className="relative mb-4 flex h-14 w-14 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--bg)] text-[var(--primary)]"
+              className="relative h-10 w-full border-b border-[var(--border)] bg-[var(--bg)]/80"
             >
-              <MailOpen className="h-6 w-6" />
-              <span className="absolute -right-0.5 -bottom-0.5 flex h-6 w-6 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] text-[var(--primary)]">
-                <Lock className="h-3 w-3" />
-              </span>
+              <svg
+                viewBox="0 0 400 40"
+                className="h-full w-full text-[var(--border)]"
+                preserveAspectRatio="none"
+              >
+                <path
+                  d="M0 0 L200 34 L400 0"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                />
+              </svg>
             </div>
+
+            <div className="p-6 sm:p-8">
+              <div className="mb-6 flex flex-col items-center border-b border-[var(--border)] pb-6 text-center">
+                <div
+                  aria-hidden="true"
+                  className="relative -mt-12 mb-4 flex h-16 w-16 items-center justify-center rounded-full border-2 border-[var(--surface)] bg-[var(--primary)] text-[var(--on-primary)] shadow-md"
+                >
+                  <MailOpen className="h-6 w-6" />
+                  <span className="absolute -right-1 -bottom-1 flex h-6 w-6 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] text-[var(--primary)]">
+                    <Lock className="h-3 w-3" />
+                  </span>
+                </div>
 
             {trimmedRecipient ? (
               <p className="mb-1.5 text-sm font-medium text-[var(--primary)]">
@@ -229,7 +266,9 @@ export function UnlockScene({
               {isSubmitting ? "Memeriksa kata sandi..." : "Buka Hadiah"}
             </GiftPrimaryButton>
           </form>
-        </GiftPaperCard>
+            </div>
+          </GiftPaperCard>
+        </div>
       </motion.div>
     </main>
   );

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { requestStartGiftMusic } from "@/components/gift/MusicPlayer";
+import { SoundTogglePill } from "@/components/gift/SoundTogglePill";
 import { useGiftTheme } from "@/components/gift/ThemeProvider";
 import type { TemplateDefinition } from "@/templates/types";
 
@@ -168,14 +169,14 @@ export function SceneRunner<TContent = Record<string, unknown>>({
         .filter(Boolean)
         .join(" ")}
     >
-      <header className="mx-auto w-full max-w-xl px-5 pt-4 pb-2">
+      <header className="mx-auto flex w-full max-w-xl items-center gap-3 px-5 pt-4 pb-2">
         <div
           role="progressbar"
           aria-valuemin={1}
           aria-valuemax={totalScenes}
           aria-valuenow={safeIndex + 1}
           aria-label={`Progres cerita: bagian ${safeIndex + 1} dari ${totalScenes}, ${activeScene.label}`}
-          className="flex items-center gap-1.5"
+          className="flex flex-1 items-center gap-1.5"
         >
           {enabledScenes.map((scene, index) => {
             const isDone = index < safeIndex;
@@ -184,7 +185,7 @@ export function SceneRunner<TContent = Record<string, unknown>>({
               <span
                 key={scene.id}
                 aria-hidden="true"
-                className="h-1 flex-1 rounded-full transition-colors duration-300"
+                className="h-1.5 flex-1 rounded-full transition-colors duration-300"
                 style={{
                   backgroundColor:
                     isDone || isCurrent ? "var(--primary)" : "var(--muted)",
@@ -194,6 +195,8 @@ export function SceneRunner<TContent = Record<string, unknown>>({
             );
           })}
         </div>
+
+        <SoundTogglePill variant="inline" />
       </header>
 
       <main
