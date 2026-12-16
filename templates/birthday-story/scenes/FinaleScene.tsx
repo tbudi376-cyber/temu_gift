@@ -147,7 +147,7 @@ export function FinaleScene({
           caption={displayCaption}
           badge={photos.length > 0 ? `Foto ${safeActiveIndex + 1}` : undefined}
           tilt="left"
-          scratchable={!hasUnlockedPolaroid}
+          scratchable
           initiallyRevealed={hasUnlockedPolaroid}
           fallbackText="Kenangan manis di hari spesialmu."
           onRevealed={() => {

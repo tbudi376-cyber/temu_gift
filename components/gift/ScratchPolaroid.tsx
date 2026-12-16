@@ -57,6 +57,7 @@ export function ScratchPolaroid({
   const [revealed, setRevealed] = useState(
     () => !scratchable || initiallyRevealed,
   );
+  const revealedRef = useRef(!scratchable || initiallyRevealed);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const isDrawingRef = useRef(false);
@@ -71,15 +72,14 @@ export function ScratchPolaroid({
     !scratchable || initiallyRevealed || shouldReduceMotion || revealed;
 
   const revealNow = useCallback(() => {
-    setRevealed((prev) => {
-      if (prev) {
-        return prev;
-      }
-      playSfx("stamp");
-      triggerHaptic(25);
-      onRevealedRef.current?.();
-      return true;
-    });
+    if (revealedRef.current) {
+      return;
+    }
+    revealedRef.current = true;
+    setRevealed(true);
+    playSfx("stamp");
+    triggerHaptic(25);
+    onRevealedRef.current?.();
   }, []);
 
   useEffect(() => {
@@ -98,7 +98,7 @@ export function ScratchPolaroid({
     canvas.width = width;
     canvas.height = height;
 
-    const ctx = canvas.getContext("2d");
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
     if (!ctx) {
       return;
     }
@@ -131,7 +131,7 @@ export function ScratchPolaroid({
     if (!canvas) {
       return;
     }
-    const ctx = canvas.getContext("2d");
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
     if (!ctx) {
       return;
     }
@@ -151,7 +151,7 @@ export function ScratchPolaroid({
     if (!canvas) {
       return;
     }
-    const ctx = canvas.getContext("2d");
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
     if (!ctx) {
       return;
     }
