@@ -1,40 +1,51 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type CSSProperties } from "react";
 import { GiftBrandFooter } from "@/components/gift/GiftPrimitives";
+import { KeepsakeCard } from "@/components/gift/KeepsakeCard";
 import { useGiftTheme } from "@/components/gift/ThemeProvider";
 import { fireConfetti, resetConfetti } from "@/lib/confetti";
+import { playSfx } from "@/lib/sfx";
 
 export interface ClosingSectionProps {
   headline: string;
   date: string;
   message: string;
   senderName: string;
+  recipientName: string;
+  recipientNickname: string;
   shouldReduceMotion: boolean;
+  isNightActive?: boolean;
+  onReachClosing?: () => void;
   onRestart?: () => void;
 }
 
 /**
- * Bagian penutup cerita scroll dengan tanggal kenangan, pesan singkat,
- * konfeti lembut sekali saat terlihat di layar, dan footer Temu Waktu.
+ * Bagian penutup cerita scroll `anniversary` menampilkan kartu boarding pass kenangan,
+ * melepas lentera malam & konfeti lembut, dan footer Temu Waktu berkontras tinggi.
  */
 export function ClosingSection({
   headline,
   date,
   message,
   senderName,
+  recipientName,
+  recipientNickname,
   shouldReduceMotion,
+  isNightActive = false,
+  onReachClosing,
   onRestart,
 }: ClosingSectionProps) {
   const theme = useGiftTheme();
   const sectionRef = useRef<HTMLElement | null>(null);
   const hasCelebratedRef = useRef(false);
+  const onReachClosingRef = useRef(onReachClosing);
 
   useEffect(() => {
-    if (shouldReduceMotion || typeof window === "undefined") {
-      return;
-    }
+    onReachClosingRef.current = onReachClosing;
+  }, [onReachClosing]);
 
+  useEffect(() => {
     const target = sectionRef.current;
     if (!target || typeof IntersectionObserver === "undefined") {
       return;
@@ -49,16 +60,19 @@ export function ClosingSection({
         if (entries.some((entry) => entry.isIntersecting)) {
           hasCelebratedRef.current = true;
           observer.disconnect();
-          fireConfetti({
-            particleCount: 48,
-            spread: 64,
-            origin: { y: 0.7 },
-            colors,
-            disableForReducedMotion: true,
-          });
+          onReachClosingRef.current?.();
+          if (!shouldReduceMotion) {
+            fireConfetti({
+              particleCount: 48,
+              spread: 64,
+              origin: { y: 0.7 },
+              colors,
+              disableForReducedMotion: true,
+            });
+          }
         }
       },
-      { threshold: 0.35 },
+      { threshold: 0.3 },
     );
 
     observer.observe(target);
@@ -71,6 +85,8 @@ export function ClosingSection({
   const trimmedDate = date.trim();
   const trimmedMessage = message.trim();
   const trimmedSender = senderName.trim();
+  const recipientDisplay =
+    recipientNickname.trim() || recipientName.trim() || "Kamu";
 
   return (
     <section
@@ -78,42 +94,41 @@ export function ClosingSection({
       aria-labelledby="anniversary-closing-heading"
       className="mx-auto flex w-full max-w-xl flex-col items-center px-5 pt-10 pb-28 text-center"
     >
-      {trimmedDate ? (
-        <p
-          data-anniv-reveal=""
-          className="text-xs font-medium tracking-wider uppercase text-[var(--primary)]"
-        >
-          {trimmedDate}
-        </p>
-      ) : null}
-
-      <h2
-        id="anniversary-closing-heading"
-        data-anniv-reveal=""
-        className="mt-3 max-w-lg break-words font-serif text-[clamp(1.75rem,5vw,2.25rem)] font-semibold leading-tight text-[var(--text)]"
-      >
+      <h2 id="anniversary-closing-heading" className="sr-only">
         {headline}
       </h2>
 
-      {trimmedMessage ? (
-        <p
-          data-anniv-reveal=""
-          className="mt-4 max-w-md break-words text-base leading-relaxed text-[var(--muted)] sm:text-[17px]"
-        >
-          {trimmedMessage}
-        </p>
-      ) : null}
+      <div data-anniv-reveal="" className="w-full">
+        <KeepsakeCard
+          variant="boarding-pass"
+          nightSurface={isNightActive}
+          headline={headline}
+          recipientName={recipientDisplay}
+          senderName={trimmedSender || "Aku"}
+          date={trimmedDate || undefined}
+          message={trimmedMessage || undefined}
+        />
+      </div>
 
-      {trimmedSender ? (
-        <p
-          data-anniv-reveal=""
-          className="mt-5 break-words font-script text-2xl leading-snug text-[var(--primary)] sm:text-[28px]"
-        >
-          {trimmedSender}
-        </p>
-      ) : null}
-
-      <GiftBrandFooter onRestart={onRestart} />
+      <div
+        className="w-full"
+        style={
+          isNightActive
+            ? ({ "--muted": "#D8CFE8" } as CSSProperties)
+            : undefined
+        }
+      >
+        <GiftBrandFooter
+          onRestart={
+            onRestart
+              ? () => {
+                  playSfx("tap");
+                  onRestart();
+                }
+              : undefined
+          }
+        />
+      </div>
     </section>
   );
 }

@@ -1,7 +1,8 @@
 "use client";
 
-import { ArrowDown } from "lucide-react";
+import { ArrowDown, Compass } from "lucide-react";
 import { GiftPrimaryButton } from "@/components/gift/GiftPrimitives";
+import { playSfx } from "@/lib/sfx";
 
 export interface HeroSectionProps {
   title: string;
@@ -14,8 +15,8 @@ export interface HeroSectionProps {
 }
 
 /**
- * Bagian pembuka cerita scroll berisi judul utama, subjudul, dan tombol
- * menuju linimasa perjalanan.
+ * Bagian pembuka cerita scroll `anniversary` bergaya ekspedisi puitis
+ * dengan lencana pasangan, judul editorial serif, dan tombol ke peta linimasa.
  */
 export function HeroSection({
   title,
@@ -34,6 +35,7 @@ export function HeroSection({
       : "Lembar Kenangan";
 
   const handleScrollToTimeline = () => {
+    playSfx("tap");
     const timelineEl = document.getElementById("anniversary-timeline");
     if (!timelineEl) {
       return;
@@ -47,19 +49,20 @@ export function HeroSection({
   return (
     <section
       aria-labelledby="anniversary-hero-title"
-      className="mx-auto flex w-full max-w-xl flex-col items-center px-5 pt-14 pb-12 text-center sm:pt-20 sm:pb-16"
+      className="mx-auto flex w-full max-w-xl flex-col items-center px-5 pt-16 pb-12 text-center sm:pt-20 sm:pb-16"
     >
-      <p
+      <div
         data-anniv-reveal=""
-        className="text-xs font-medium tracking-wider uppercase text-[var(--primary)]"
+        className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-1.5 text-xs font-medium tracking-wider uppercase text-[var(--primary)] shadow-xs"
       >
-        {eyebrow}
-      </p>
+        <Compass className="h-3.5 w-3.5" aria-hidden="true" />
+        <span>{eyebrow}</span>
+      </div>
 
       <h1
         id="anniversary-hero-title"
         data-anniv-reveal=""
-        className="mt-3 max-w-lg break-words font-serif text-[clamp(1.75rem,5vw,2.45rem)] font-semibold leading-[1.22] text-[var(--text)]"
+        className="mt-5 max-w-lg break-words font-serif text-[clamp(1.75rem,5vw,2.5rem)] font-semibold leading-[1.2] text-[var(--text)]"
       >
         {title}
       </h1>
@@ -73,7 +76,20 @@ export function HeroSection({
         </p>
       ) : null}
 
-      <div data-anniv-reveal="" className="mt-8 flex w-full justify-center sm:w-auto">
+      <div
+        data-anniv-reveal=""
+        aria-hidden="true"
+        className="mt-6 flex w-36 items-center gap-2"
+      >
+        <span className="h-px flex-1 border-t border-dashed border-[var(--border)]" />
+        <span className="h-2 w-2 rounded-full bg-[var(--primary)]/70" />
+        <span className="h-px flex-1 border-t border-dashed border-[var(--border)]" />
+      </div>
+
+      <div
+        data-anniv-reveal=""
+        className="mt-7 flex w-full justify-center sm:w-auto"
+      >
         <GiftPrimaryButton
           type="button"
           onClick={handleScrollToTimeline}

@@ -7,6 +7,7 @@ import {
   GiftPaperCard,
 } from "@/components/gift/GiftPrimitives";
 import { useGiftTheme } from "@/components/gift/ThemeProvider";
+import { playSfx } from "@/lib/sfx";
 
 export interface GallerySectionProps {
   enabled: boolean;
@@ -16,7 +17,7 @@ export interface GallerySectionProps {
 }
 
 /**
- * Galeri foto kenangan responsif 1–2 kolom dengan pratinjau lightbox aksesibel.
+ * Galeri polaroid miring bergantian dengan lencana nomor kenangan dan lightbox aksesibel.
  * Tidak dirender bila dimatikan atau daftar foto kosong.
  */
 export function GallerySection({
@@ -79,10 +80,12 @@ export function GallerySection({
         setActiveIndex(null);
         lastTriggerRef.current?.focus();
       } else if (event.key === "ArrowRight" && photos.length > 1) {
+        playSfx("tap");
         setActiveIndex((prev) =>
           prev === null ? 0 : (prev + 1) % photos.length,
         );
       } else if (event.key === "ArrowLeft" && photos.length > 1) {
+        playSfx("tap");
         setActiveIndex((prev) =>
           prev === null ? 0 : (prev - 1 + photos.length) % photos.length,
         );
@@ -101,6 +104,7 @@ export function GallerySection({
   }
 
   const closeLightbox = () => {
+    playSfx("tap");
     setActiveIndex(null);
     lastTriggerRef.current?.focus();
   };
@@ -126,13 +130,13 @@ export function GallerySection({
           Galeri Kenangan
         </h2>
         <p className="mt-1.5 text-sm leading-relaxed text-[var(--muted)]">
-          Ketuk foto mana saja untuk melihat lebih dekat.
+          Ketuk foto polaroid mana saja untuk melihat lebih dekat.
         </p>
       </header>
 
       <div
         className={[
-          "mt-6 grid grid-cols-1 gap-4",
+          "mt-7 grid grid-cols-1 gap-6",
           photos.length > 1 ? "sm:grid-cols-2" : "mx-auto max-w-md",
         ].join(" ")}
       >
@@ -140,6 +144,10 @@ export function GallerySection({
           const caption = photo.caption.trim();
           const alt = caption || `Foto kenangan ${index + 1}`;
           const src = photoUrls[photo.assetId];
+          const tiltClass =
+            index % 2 === 0
+              ? "-rotate-[1.2deg] hover:rotate-0 motion-reduce:rotate-0"
+              : "rotate-[1.2deg] hover:rotate-0 motion-reduce:rotate-0";
 
           return (
             <button
@@ -147,21 +155,27 @@ export function GallerySection({
               type="button"
               data-anniv-reveal=""
               onClick={(event) => {
+                playSfx("tap");
                 lastTriggerRef.current = event.currentTarget;
                 setActiveIndex(index);
               }}
               aria-label={`Buka pratinjau: ${alt}`}
               className={[
-                "group block min-h-[44px] w-full cursor-pointer rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 text-left transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]",
-                theme.preset.isDark ? "" : "shadow-sm",
+                "group relative block min-h-[44px] w-full cursor-pointer rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 pb-4 text-left transition-all hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none",
+                theme.preset.isDark ? "ring-1 ring-[var(--border)]" : "shadow-md",
+                tiltClass,
               ]
                 .filter(Boolean)
                 .join(" ")}
             >
+              <span className="mb-2 inline-flex rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-0.5 text-xs font-semibold text-[var(--primary)]">
+                #{String(index + 1).padStart(2, "0")}
+              </span>
+
               <GiftMediaFrame src={src} alt={alt} loading="lazy" />
 
               {captionsFromPhotos && caption ? (
-                <p className="mt-3 break-words px-1 text-sm leading-relaxed text-[var(--muted)]">
+                <p className="mt-3 break-words px-1 font-script text-xl leading-snug text-[var(--text)]">
                   {caption}
                 </p>
               ) : null}
@@ -216,7 +230,7 @@ export function GallerySection({
             />
 
             {captionsFromPhotos && activePhoto.caption.trim() ? (
-              <p className="mt-4 break-words text-center text-sm leading-relaxed text-[var(--text)]">
+              <p className="mt-4 break-words text-center font-script text-xl leading-snug text-[var(--text)] sm:text-2xl">
                 {activePhoto.caption.trim()}
               </p>
             ) : null}
@@ -225,11 +239,12 @@ export function GallerySection({
               <div className="mt-5 flex items-center justify-between gap-3">
                 <button
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
+                    playSfx("tap");
                     setActiveIndex(
                       (safeActiveIndex - 1 + photos.length) % photos.length,
-                    )
-                  }
+                    );
+                  }}
                   aria-label="Foto sebelumnya"
                   className={[
                     "inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center gap-1.5 rounded-xl border bg-[var(--bg)] px-4 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]",
@@ -244,9 +259,10 @@ export function GallerySection({
 
                 <button
                   type="button"
-                  onClick={() =>
-                    setActiveIndex((safeActiveIndex + 1) % photos.length)
-                  }
+                  onClick={() => {
+                    playSfx("tap");
+                    setActiveIndex((safeActiveIndex + 1) % photos.length);
+                  }}
                   aria-label="Foto berikutnya"
                   className={[
                     "inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center gap-1.5 rounded-xl border bg-[var(--bg)] px-4 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]",

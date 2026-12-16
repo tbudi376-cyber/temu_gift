@@ -2,13 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Heart } from "lucide-react";
-import { fireConfetti, resetConfetti } from "@/lib/confetti";
 import {
   GiftPaperCard,
   GiftPrimaryButton,
   GiftSecondaryButton,
 } from "@/components/gift/GiftPrimitives";
 import { useGiftTheme } from "@/components/gift/ThemeProvider";
+import { fireConfetti, resetConfetti } from "@/lib/confetti";
+import { playSfx, triggerHaptic } from "@/lib/sfx";
 
 export interface InteractiveSectionProps {
   enabled: boolean;
@@ -17,6 +18,7 @@ export interface InteractiveSectionProps {
   noLabel: string;
   afterYes: string;
   shouldReduceMotion: boolean;
+  onAnswerYes?: () => void;
 }
 
 interface ArenaSlot {
@@ -46,7 +48,7 @@ const TEASING_MESSAGES: readonly string[] = [
 /**
  * Bagian interaktif dengan tombol Ya yang selalu stabil dan tombol Tidak
  * penghindar yang aman untuk sentuhan HP, keyboard, maupun pointer mouse.
- * Memilih Ya membuka blok `preClosing` (`afterYes`) beserta konfeti ringan.
+ * Memilih Ya membuka blok `preClosing` (`afterYes`), melepaskan lentera, SFX celebrate, dan konfeti.
  */
 export function InteractiveSection({
   enabled,
@@ -55,6 +57,7 @@ export function InteractiveSection({
   noLabel,
   afterYes,
   shouldReduceMotion,
+  onAnswerYes,
 }: InteractiveSectionProps) {
   const theme = useGiftTheme();
   const [attempts, setAttempts] = useState(0);
@@ -95,6 +98,7 @@ export function InteractiveSection({
     if (answeredYes || attempts >= MAX_DODGE_ATTEMPTS) {
       return;
     }
+    playSfx("tap");
     const nextAttempts = attempts + 1;
     setAttempts(nextAttempts);
     if (!shouldReduceMotion) {
@@ -103,8 +107,11 @@ export function InteractiveSection({
   };
 
   const handleSelectYes = () => {
+    playSfx("celebrate");
+    triggerHaptic([20, 30, 40]);
     setAnsweredYes(true);
     setFinalNoTapped(false);
+    onAnswerYes?.();
     window.requestAnimationFrame(() => {
       preClosingRef.current?.scrollIntoView({
         behavior: shouldReduceMotion ? "auto" : "smooth",
@@ -121,6 +128,7 @@ export function InteractiveSection({
       triggerDodge();
       return;
     }
+    playSfx("tap");
     setFinalNoTapped(true);
   };
 
@@ -142,7 +150,11 @@ export function InteractiveSection({
       className="mx-auto w-full max-w-xl px-5 py-10"
     >
       <div data-anniv-reveal="">
-        <GiftPaperCard padding="lg" className="mx-auto w-full text-center">
+        <GiftPaperCard
+          elevation="lifted"
+          padding="lg"
+          className="mx-auto w-full text-center"
+        >
           <p className="text-xs font-medium tracking-wider uppercase text-[var(--primary)]">
             Satu Pertanyaan Kecil
           </p>

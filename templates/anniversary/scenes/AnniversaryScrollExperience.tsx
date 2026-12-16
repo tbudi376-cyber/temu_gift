@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useReducedMotion } from "framer-motion";
 import { requestStartGiftMusic } from "@/components/gift/MusicPlayer";
+import { NightAtmosphereLayer } from "@/components/gift/NightAtmosphereLayer";
+import { SoundTogglePill } from "@/components/gift/SoundTogglePill";
 import { initAnniversaryScrollMotion } from "@/templates/anniversary/scroll-motion";
 import type { AnniversaryContent } from "@/templates/anniversary/schema";
 import type { ScrollExperienceProps } from "@/templates/types";
@@ -18,7 +20,8 @@ type ExperienceStage = "loading" | "hook" | "story";
 
 /**
  * Pengalaman scroll lengkap template `anniversary`:
- * loading -> hook -> hero -> timeline -> gallery? -> letter? -> interactive+preClosing? -> closing.
+ * loading -> hook -> fase siang (hero -> peta pos timeline -> galeri) ->
+ * fase malam (surat segel hati -> interaktif lentera -> boarding pass penutup).
  */
 export function AnniversaryScrollExperience({
   content,
@@ -30,7 +33,10 @@ export function AnniversaryScrollExperience({
   const shouldReduceMotion = useReducedMotion() ?? false;
   const [stage, setStage] = useState<ExperienceStage>("loading");
   const [scrollProgress, setScrollProgress] = useState(0);
+  const [isNightActive, setIsNightActive] = useState(false);
+  const [lanternsReleased, setLanternsReleased] = useState(false);
   const storyContainerRef = useRef<HTMLElement | null>(null);
+  const nightArcRef = useRef<HTMLDivElement | null>(null);
 
   const handleAdvanceToHook = useCallback(() => {
     setStage((prev) => (prev === "loading" ? "hook" : prev));
@@ -47,6 +53,8 @@ export function AnniversaryScrollExperience({
 
   const handleRestartStory = useCallback(() => {
     setScrollProgress(0);
+    setIsNightActive(false);
+    setLanternsReleased(false);
     setStage("loading");
     if (typeof window !== "undefined") {
       window.scrollTo({
@@ -94,28 +102,66 @@ export function AnniversaryScrollExperience({
     };
   }, [stage, theme.motion, shouldReduceMotion]);
 
+  useEffect(() => {
+    if (stage !== "story") {
+      return;
+    }
+    const target = nightArcRef.current;
+    if (!target || typeof IntersectionObserver === "undefined") {
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          setIsNightActive(entry.isIntersecting);
+        }
+      },
+      { rootMargin: "-25% 0px -25% 0px", threshold: 0 },
+    );
+
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [stage]);
+
   if (stage === "loading" || stage === "hook") {
     return (
-      <LoadingHookStage
-        stage={stage}
-        loadingText={content.scenes.loading.text}
-        hookText={content.scenes.hook.text}
-        hookNickname={content.scenes.hook.nickname}
-        recipientName={content.recipient.name}
-        recipientNickname={content.recipient.nickname}
-        senderName={content.sender.name}
-        shouldReduceMotion={shouldReduceMotion}
-        onAdvanceToHook={handleAdvanceToHook}
-        onStartStory={handleStartStory}
-      />
+      <div className="relative min-h-[100dvh] w-full">
+        {stage === "hook" ? <SoundTogglePill variant="floating" /> : null}
+        <LoadingHookStage
+          stage={stage}
+          loadingText={content.scenes.loading.text}
+          hookText={content.scenes.hook.text}
+          hookNickname={content.scenes.hook.nickname}
+          recipientName={content.recipient.name}
+          recipientNickname={content.recipient.nickname}
+          senderName={content.sender.name}
+          shouldReduceMotion={shouldReduceMotion}
+          onAdvanceToHook={handleAdvanceToHook}
+          onStartStory={handleStartStory}
+        />
+      </div>
     );
   }
 
   const roundedProgress = Math.round(scrollProgress);
 
   return (
-    <div className="min-h-[100dvh] w-full">
-      <header className="sticky top-0 z-30 w-full bg-[var(--bg)]/85 backdrop-blur-sm">
+    <div className="relative isolate min-h-[100dvh] w-full">
+      <NightAtmosphereLayer
+        active={isNightActive}
+        releaseLanterns={lanternsReleased}
+        shouldReduceMotion={shouldReduceMotion}
+      />
+
+      <SoundTogglePill variant="floating" nightMode={isNightActive} />
+
+      <header
+        className={[
+          "sticky top-0 z-30 w-full backdrop-blur-sm transition-colors duration-700 motion-reduce:transition-none",
+          isNightActive ? "bg-[#101122]/85" : "bg-[var(--bg)]/85",
+        ].join(" ")}
+      >
         <div
           role="progressbar"
           aria-valuemin={0}
@@ -135,7 +181,7 @@ export function AnniversaryScrollExperience({
         </div>
       </header>
 
-      <main ref={storyContainerRef} className="w-full pb-8">
+      <main ref={storyContainerRef} className="relative z-10 w-full pb-8">
         <HeroSection
           title={content.scenes.hero.title}
           subtitle={content.scenes.hero.subtitle}
@@ -159,33 +205,41 @@ export function AnniversaryScrollExperience({
           photoUrls={photoUrls}
         />
 
-        <LetterSection
-          enabled={content.scenes.letter.enabled}
-          text={content.scenes.letter.text}
-          recipientName={content.recipient.name}
-          recipientNickname={content.recipient.nickname}
-          senderName={content.sender.name}
-          motion={theme.motion}
-          shouldReduceMotion={shouldReduceMotion}
-        />
+        <div ref={nightArcRef} className="w-full">
+          <LetterSection
+            enabled={content.scenes.letter.enabled}
+            text={content.scenes.letter.text}
+            recipientName={content.recipient.name}
+            recipientNickname={content.recipient.nickname}
+            senderName={content.sender.name}
+            motion={theme.motion}
+            shouldReduceMotion={shouldReduceMotion}
+            isNightActive={isNightActive}
+          />
 
-        <InteractiveSection
-          enabled={content.scenes.interactive.enabled}
-          question={content.scenes.interactive.question}
-          yesLabel={content.scenes.interactive.yesLabel}
-          noLabel={content.scenes.interactive.noLabel}
-          afterYes={content.scenes.interactive.afterYes}
-          shouldReduceMotion={shouldReduceMotion}
-        />
+          <InteractiveSection
+            enabled={content.scenes.interactive.enabled}
+            question={content.scenes.interactive.question}
+            yesLabel={content.scenes.interactive.yesLabel}
+            noLabel={content.scenes.interactive.noLabel}
+            afterYes={content.scenes.interactive.afterYes}
+            shouldReduceMotion={shouldReduceMotion}
+            onAnswerYes={() => setLanternsReleased(true)}
+          />
 
-        <ClosingSection
-          headline={content.scenes.closing.headline}
-          date={content.scenes.closing.date}
-          message={content.scenes.closing.message}
-          senderName={content.sender.name}
-          shouldReduceMotion={shouldReduceMotion}
-          onRestart={handleRestartStory}
-        />
+          <ClosingSection
+            headline={content.scenes.closing.headline}
+            date={content.scenes.closing.date}
+            message={content.scenes.closing.message}
+            senderName={content.sender.name}
+            recipientName={content.recipient.name}
+            recipientNickname={content.recipient.nickname}
+            shouldReduceMotion={shouldReduceMotion}
+            isNightActive={isNightActive}
+            onReachClosing={() => setLanternsReleased(true)}
+            onRestart={handleRestartStory}
+          />
+        </div>
       </main>
     </div>
   );

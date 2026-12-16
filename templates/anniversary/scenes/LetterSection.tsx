@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { GiftPaperCard } from "@/components/gift/GiftPrimitives";
+import { WaxSealEnvelope } from "@/components/gift/WaxSealEnvelope";
 import type { MotionStyle } from "@/lib/themes";
 
 export interface LetterSectionProps {
@@ -12,6 +13,7 @@ export interface LetterSectionProps {
   senderName: string;
   motion: MotionStyle;
   shouldReduceMotion: boolean;
+  isNightActive?: boolean;
 }
 
 const CHARS_PER_TICK: Record<MotionStyle, number> = {
@@ -27,8 +29,9 @@ const TICK_INTERVAL_MS: Record<MotionStyle, number> = {
 };
 
 /**
- * Bagian surat pribadi dalam satu kartu kertas (`max-w-[65ch]`) dengan efek ketik
- * bertahap saat memasuki viewport serta tombol percepat untuk pembaca cepat.
+ * Bagian surat pribadi di fase malam `anniversary`:
+ * diawali amplop segel hati 3D (`WaxSealEnvelope`), lalu membuka kertas surat bergaris
+ * berkontras tinggi dengan efek ketik bertahap dan tombol "Tampilkan seluruh surat".
  */
 export function LetterSection({
   enabled,
@@ -38,41 +41,14 @@ export function LetterSection({
   senderName,
   motion,
   shouldReduceMotion,
+  isNightActive = false,
 }: LetterSectionProps) {
   const fullText = text.trim();
-  const cardRef = useRef<HTMLDivElement | null>(null);
-  const [hasEnteredViewport, setHasEnteredViewport] = useState(
-    () =>
-      typeof window === "undefined" ||
-      typeof IntersectionObserver === "undefined",
-  );
+  const [envelopeOpened, setEnvelopeOpened] = useState(false);
   const [typedLength, setTypedLength] = useState(() =>
     fullText.length > 0 ? 1 : 0,
   );
   const [showAll, setShowAll] = useState(false);
-
-  useEffect(() => {
-    if (!enabled || fullText.length === 0 || shouldReduceMotion || showAll) {
-      return;
-    }
-    const target = cardRef.current;
-    if (!target || typeof IntersectionObserver === "undefined") {
-      return;
-    }
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setHasEnteredViewport(true);
-          observer.disconnect();
-        }
-      },
-      { threshold: 0.2 },
-    );
-
-    observer.observe(target);
-    return () => observer.disconnect();
-  }, [enabled, fullText.length, shouldReduceMotion, showAll]);
 
   useEffect(() => {
     if (
@@ -80,7 +56,7 @@ export function LetterSection({
       fullText.length === 0 ||
       shouldReduceMotion ||
       showAll ||
-      !hasEnteredViewport
+      !envelopeOpened
     ) {
       return;
     }
@@ -101,7 +77,7 @@ export function LetterSection({
     fullText.length,
     shouldReduceMotion,
     showAll,
-    hasEnteredViewport,
+    envelopeOpened,
     typedLength,
     motion,
   ]);
@@ -123,69 +99,84 @@ export function LetterSection({
   return (
     <section
       aria-labelledby="anniversary-letter-heading"
-      className="mx-auto w-full max-w-xl px-5 py-10"
+      className="mx-auto w-full max-w-xl px-5 py-12"
     >
-      <div ref={cardRef} data-anniv-reveal="">
-        <GiftPaperCard
-          as="article"
-          padding="lg"
-          className="mx-auto w-full max-w-[65ch]"
-        >
-          <header className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-4">
-            <h2
-              id="anniversary-letter-heading"
-              className="text-sm font-medium text-[var(--primary)]"
-            >
-              Surat untuk {recipientDisplay}
-            </h2>
-
-            {!isFullyRevealed ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setShowAll(true);
-                  setTypedLength(fullText.length);
-                }}
-                className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg px-3 py-1.5 text-xs font-medium text-[var(--primary)] transition-colors hover:bg-[var(--bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
-              >
-                Tampilkan seluruh surat
-              </button>
-            ) : null}
-          </header>
-
-          <div
-            aria-live="off"
-            className="min-h-[6rem] space-y-4"
+      {!envelopeOpened ? (
+        <div data-anniv-reveal="">
+          <WaxSealEnvelope
+            variant="romantic"
+            nightSurface={isNightActive}
+            badge="Di Bawah Langit Malam"
+            recipientLabel={`Surat untuk ${recipientDisplay}`}
+            title="Ada catatan hati untukmu"
+            sealLabel="Buka Surat"
+            actionHint="Ketuk segel hati untuk membuka surat ini"
+            onOpened={() => {
+              setEnvelopeOpened(true);
+            }}
+          />
+        </div>
+      ) : (
+        <div>
+          <GiftPaperCard
+            as="article"
+            elevation="lifted"
+            padding="lg"
+            className="gift-letter-lines mx-auto w-full max-w-[65ch]"
           >
-            {paragraphs.length > 0 ? (
-              paragraphs.map((paragraph, index) => (
-                <p
-                  key={`anniv-letter-p-${index}`}
-                  className={
-                    index === 0
-                      ? "whitespace-pre-line break-words font-serif text-lg leading-relaxed text-[var(--text)] sm:text-[19px]"
-                      : "whitespace-pre-line break-words text-base leading-relaxed text-[var(--text)] sm:text-[17px]"
-                  }
-                >
-                  {paragraph}
-                </p>
-              ))
-            ) : (
-              <p className="text-sm text-[var(--muted)]">
-                Menulis catatan...
-              </p>
-            )}
-          </div>
+            <header className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-4">
+              <h2
+                id="anniversary-letter-heading"
+                className="text-sm font-medium text-[var(--primary)]"
+              >
+                Surat untuk {recipientDisplay}
+              </h2>
 
-          {trimmedSender ? (
-            <footer className="mt-8 pt-2">
-              <p className="break-words font-script text-2xl leading-snug text-[var(--primary)] sm:text-[28px]">
-                Dengan hangat, {trimmedSender}
-              </p>
-            </footer>
-          ) : null}
-        </GiftPaperCard>
-      </div>
+              {!isFullyRevealed ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAll(true);
+                    setTypedLength(fullText.length);
+                  }}
+                  className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg px-3 py-1.5 text-xs font-medium text-[var(--primary)] transition-colors hover:bg-[var(--bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                >
+                  Tampilkan seluruh surat
+                </button>
+              ) : null}
+            </header>
+
+            <div aria-live="off" className="min-h-[6rem] space-y-4">
+              {paragraphs.length > 0 ? (
+                paragraphs.map((paragraph, index) => (
+                  <p
+                    key={`anniv-letter-p-${index}`}
+                    className={
+                      index === 0
+                        ? "whitespace-pre-line break-words font-serif text-lg leading-[2rem] text-[var(--text)] sm:text-[19px]"
+                        : "whitespace-pre-line break-words text-base leading-[2rem] text-[var(--text)] sm:text-[17px]"
+                    }
+                  >
+                    {paragraph}
+                  </p>
+                ))
+              ) : (
+                <p className="text-sm text-[var(--muted)]">
+                  Menulis catatan...
+                </p>
+              )}
+            </div>
+
+            {trimmedSender ? (
+              <footer className="mt-8 pt-2">
+                <p className="break-words font-script text-2xl leading-snug text-[var(--primary)] sm:text-[28px]">
+                  Dengan hangat, {trimmedSender}
+                </p>
+              </footer>
+            ) : null}
+          </GiftPaperCard>
+        </div>
+      )}
     </section>
   );
 }
