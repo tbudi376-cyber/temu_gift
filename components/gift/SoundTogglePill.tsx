@@ -45,10 +45,10 @@ export function SoundTogglePill({
   const label = enabled ? "Matikan efek suara" : "Aktifkan efek suara";
 
   const surfaceClass = nightMode
-    ? "border-white/25 bg-[#1B1D27]/90 text-[#FFF5E4] shadow-md shadow-black/40 hover:border-[#E7C47A]"
+    ? "border-white/25 bg-[#1B1D27]/90 text-[#FFF5E4] shadow-md shadow-black/40 hover:border-[#E7C47A] focus-visible:outline-[#F5D993]"
     : theme.preset.isDark
-      ? "border-[var(--muted)]/45 bg-[var(--surface)] text-[var(--text)] shadow-md shadow-black/40 hover:border-[var(--primary)]"
-      : "border-[var(--border)] bg-[var(--surface)] text-[var(--text)] shadow-sm hover:border-[var(--primary)]";
+      ? "border-[var(--muted)]/45 bg-[var(--surface)] text-[var(--text)] shadow-md shadow-black/40 hover:border-[var(--primary)] focus-visible:outline-[var(--primary)]"
+      : "border-[var(--border)] bg-[var(--surface)] text-[var(--text)] shadow-sm hover:border-[var(--primary)] focus-visible:outline-[var(--primary)]";
 
   const positionClass =
     variant === "floating"
@@ -63,7 +63,7 @@ export function SoundTogglePill({
       aria-label={label}
       title={label}
       className={[
-        "inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full border px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none",
+        "inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full border px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 motion-reduce:transition-none",
         surfaceClass,
         positionClass,
         className,

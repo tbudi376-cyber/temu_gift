@@ -114,7 +114,10 @@ export function ClosingSection({
         className="w-full"
         style={
           isNightActive
-            ? ({ "--muted": "#D8CFE8" } as CSSProperties)
+            ? ({
+                "--muted": "#D8CFE8",
+                "--primary": "#F5D993",
+              } as CSSProperties)
             : undefined
         }
       >

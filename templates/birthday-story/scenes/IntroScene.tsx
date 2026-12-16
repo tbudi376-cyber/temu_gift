@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { Sparkles } from "lucide-react";
 import { requestStartGiftMusic } from "@/components/gift/MusicPlayer";
@@ -31,6 +31,15 @@ export function IntroScene({
   const [revealedCount, setRevealedCount] = useState(() =>
     Math.min(lines.length, primaryLineIndex + 1),
   );
+  const revealedCardRef = useRef<HTMLDivElement | null>(null);
+  const wasEnvelopeOpenedRef = useRef(false);
+
+  useEffect(() => {
+    if (envelopeOpened && !wasEnvelopeOpenedRef.current) {
+      wasEnvelopeOpenedRef.current = true;
+      revealedCardRef.current?.focus({ preventScroll: true });
+    }
+  }, [envelopeOpened]);
 
   const effectiveVisibleCount = shouldReduceMotion
     ? lines.length
@@ -105,6 +114,8 @@ export function IntroScene({
       className="gift-paper-dots mx-auto flex w-full max-w-lg flex-col items-center rounded-3xl px-2 pt-3 pb-16 text-center"
     >
       <motion.div
+        ref={revealedCardRef}
+        tabIndex={-1}
         initial={shouldReduceMotion ? false : { opacity: 0, y: 12, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={
@@ -113,7 +124,7 @@ export function IntroScene({
             : { duration: theme.motionConfig.durationSec * 0.85, ease: easeTuple }
         }
         className={[
-          "w-full rounded-3xl border-2 bg-[var(--surface)] px-5 py-7 sm:px-8 sm:py-9",
+          "w-full rounded-3xl border-2 bg-[var(--surface)] px-5 py-7 focus:outline-none sm:px-8 sm:py-9",
           giftTheme.preset.isDark
             ? "border-[var(--primary)] ring-2 ring-[var(--primary)]/20"
             : "border-[var(--text)]/80 shadow-[0_8px_0_rgba(0,0,0,0.1)]",

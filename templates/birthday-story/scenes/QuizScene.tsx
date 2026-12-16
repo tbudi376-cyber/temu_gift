@@ -218,7 +218,7 @@ export function QuizScene({
                     "border-[var(--primary)] bg-[var(--primary)] text-[var(--on-primary)]";
                 } else {
                   buttonStyle =
-                    "border-2 border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] opacity-75";
+                    "border-2 border-[var(--border)] bg-[var(--bg)] text-[var(--muted)]";
                   badgeStyle =
                     "border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]";
                 }

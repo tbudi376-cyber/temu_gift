@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { GiftPaperCard } from "@/components/gift/GiftPrimitives";
 import { WaxSealEnvelope } from "@/components/gift/WaxSealEnvelope";
 import type { MotionStyle } from "@/lib/themes";
@@ -49,6 +49,15 @@ export function LetterSection({
     fullText.length > 0 ? 1 : 0,
   );
   const [showAll, setShowAll] = useState(false);
+  const letterHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const wasEnvelopeOpenedRef = useRef(false);
+
+  useEffect(() => {
+    if (envelopeOpened && !wasEnvelopeOpenedRef.current) {
+      wasEnvelopeOpenedRef.current = true;
+      letterHeadingRef.current?.focus({ preventScroll: true });
+    }
+  }, [envelopeOpened]);
 
   useEffect(() => {
     if (
@@ -126,8 +135,10 @@ export function LetterSection({
           >
             <header className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-4">
               <h2
+                ref={letterHeadingRef}
+                tabIndex={-1}
                 id="anniversary-letter-heading"
-                className="text-sm font-medium text-[var(--primary)]"
+                className="text-sm font-medium text-[var(--primary)] focus:outline-none"
               >
                 Surat untuk {recipientDisplay}
               </h2>
@@ -146,7 +157,7 @@ export function LetterSection({
               ) : null}
             </header>
 
-            <div aria-live="off" className="min-h-[6rem] space-y-4">
+            <div aria-live="off" className="min-h-[6rem] space-y-8">
               {paragraphs.length > 0 ? (
                 paragraphs.map((paragraph, index) => (
                   <p

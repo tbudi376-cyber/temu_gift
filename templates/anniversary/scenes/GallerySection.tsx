@@ -31,6 +31,7 @@ export function GallerySection({
   const lastTriggerRef = useRef<HTMLButtonElement | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const wasOpenRef = useRef(false);
 
   const safeActiveIndex =
     activeIndex !== null && photos.length > 0
@@ -39,12 +40,16 @@ export function GallerySection({
 
   useEffect(() => {
     if (safeActiveIndex === null) {
+      wasOpenRef.current = false;
       return;
     }
 
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    closeButtonRef.current?.focus();
+    if (!wasOpenRef.current) {
+      wasOpenRef.current = true;
+      closeButtonRef.current?.focus();
+    }
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Tab") {

@@ -103,7 +103,7 @@ export function LetterScene({
             ) : null}
           </header>
 
-          <div className="space-y-4">
+          <div className="space-y-8">
             {paragraphs.slice(0, effectiveVisibleCount).map((paragraph, index) => (
               <p
                 key={`letter-p-${index}`}

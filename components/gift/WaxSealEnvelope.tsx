@@ -133,12 +133,12 @@ export function WaxSealEnvelope({
       >
         {/* Flap atas 3D */}
         <div
-          aria-hidden="true"
           className="pointer-events-none relative mx-auto mb-5 h-24 w-full max-w-[320px]"
           style={{ perspective: "900px" }}
         >
           {/* Lembar surat mengintip saat terbuka */}
           <div
+            aria-hidden="true"
             className={[
               "absolute inset-x-4 bottom-2 h-16 rounded-t-xl border px-3 pt-2.5 text-left transition-transform duration-500 ease-out motion-reduce:transition-none",
               letterBgClass,
@@ -151,6 +151,7 @@ export function WaxSealEnvelope({
 
           {/* Badan saku amplop */}
           <div
+            aria-hidden="true"
             className={[
               "absolute inset-x-0 bottom-0 h-16 rounded-b-2xl border-x border-b",
               flapBgClass,
@@ -175,6 +176,7 @@ export function WaxSealEnvelope({
 
           {/* Flap penutup yang berputar 3D */}
           <div
+            aria-hidden="true"
             className={[
               "absolute inset-x-0 top-0 h-14 origin-top rounded-t-2xl border transition-transform duration-500 ease-out motion-reduce:transition-none",
               flapBgClass,
@@ -208,7 +210,10 @@ export function WaxSealEnvelope({
             disabled={opened}
             aria-label={sealLabel}
             className={[
-              "pointer-events-auto absolute left-1/2 bottom-2 z-10 flex h-[60px] w-[60px] -translate-x-1/2 cursor-pointer items-center justify-center rounded-full border-2 border-[var(--on-primary)]/40 bg-[var(--primary)] text-[var(--on-primary)] shadow-md transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] disabled:cursor-default disabled:opacity-80 motion-reduce:transition-none",
+              "pointer-events-auto absolute left-1/2 bottom-2 z-10 flex h-[60px] w-[60px] -translate-x-1/2 cursor-pointer items-center justify-center rounded-full border-2 border-[var(--on-primary)]/40 bg-[var(--primary)] text-[var(--on-primary)] shadow-md transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-default disabled:opacity-80 motion-reduce:transition-none",
+              nightSurface
+                ? "focus-visible:outline-[#F5D993]"
+                : "focus-visible:outline-[var(--primary)]",
               !opened && !shouldReduceMotion ? "animate-gift-seal-pulse" : "",
               opened ? "scale-90 opacity-60" : "",
             ]
@@ -270,7 +275,10 @@ export function WaxSealEnvelope({
             onClick={handleOpen}
             disabled={opened}
             className={[
-              "inline-flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-6 py-3 text-base font-medium text-[var(--on-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] disabled:cursor-default disabled:opacity-70 sm:w-auto sm:min-w-[200px]",
+              "inline-flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-6 py-3 text-base font-medium text-[var(--on-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-default disabled:opacity-70 sm:w-auto sm:min-w-[200px]",
+              nightSurface
+                ? "focus-visible:outline-[#F5D993]"
+                : "focus-visible:outline-[var(--primary)]",
               variant === "playful"
                 ? "gift-chunky-btn font-playful"
                 : "transition-opacity hover:opacity-95",

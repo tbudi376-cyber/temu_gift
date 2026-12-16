@@ -106,10 +106,7 @@ export function TimelineSection({
         </p>
 
         {/* Tracker stempel progres */}
-        <div
-          aria-live="polite"
-          className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-left"
-        >
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-left">
           <div>
             <p className="text-xs font-medium text-[var(--muted)]">
               Stempel Perjalanan

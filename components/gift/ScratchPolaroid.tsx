@@ -263,8 +263,10 @@ export function ScratchPolaroid({
         {trimmedCaption ? (
           <figcaption
             className={[
-              "mt-4 break-words px-2 text-center font-script text-xl leading-snug text-[var(--text)] sm:text-2xl",
-              !effectiveRevealed ? "opacity-50" : "opacity-100",
+              "mt-4 break-words px-2 text-center font-script text-xl leading-snug sm:text-2xl",
+              !effectiveRevealed
+                ? "text-[var(--muted)]"
+                : "text-[var(--text)]",
             ].join(" ")}
           >
             {effectiveRevealed ? trimmedCaption : "Foto masih tertutup foil..."}

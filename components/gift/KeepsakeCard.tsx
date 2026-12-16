@@ -45,7 +45,7 @@ export function KeepsakeCard({
   const trimmedBadge = badge?.trim();
   const trimmedSignature = signature?.trim();
 
-  const notchBg = nightSurface ? "#1B1830" : "var(--bg)";
+  const notchBg = nightSurface ? "#221B33" : "var(--bg)";
 
   if (variant === "ticket") {
     return (
