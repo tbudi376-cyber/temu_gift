@@ -13,6 +13,7 @@ Seluruh font diunduh dan dibundel otomatis oleh Next.js saat build (`app/layout.
 | Plus Jakarta Sans | `--font-sans` | Teks utama dan antarmuka | SIL Open Font License 1.1 | Google Fonts (`next/font/google`) |
 | Playfair Display | `--font-serif` | Judul editorial dan kutipan | SIL Open Font License 1.1 | Google Fonts (`next/font/google`) |
 | Caveat | `--font-script` | Aksen tulisan tangan dan tanda tangan | SIL Open Font License 1.1 | Google Fonts (`next/font/google`) |
+| Fredoka | `--font-playful` | Judul, tombol *chunky*, dan tiket `birthday-story` (`500/600/700`) | SIL Open Font License 1.1 | Google Fonts (`next/font/google`) |
 
 ---
 

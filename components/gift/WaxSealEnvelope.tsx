@@ -180,11 +180,7 @@ export function WaxSealEnvelope({
               flapBgClass,
             ].join(" ")}
             style={{
-              transform: opened
-                ? shouldReduceMotion
-                  ? "rotateX(-165deg)"
-                  : "rotateX(-165deg)"
-                : "rotateX(0deg)",
+              transform: opened ? "rotateX(-165deg)" : "rotateX(0deg)",
               backfaceVisibility: "hidden",
             }}
           >

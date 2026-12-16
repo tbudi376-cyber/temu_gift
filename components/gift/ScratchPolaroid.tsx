@@ -103,15 +103,11 @@ export function ScratchPolaroid({
       return;
     }
 
-    const grad = ctx.createLinearGradient(0, 0, width, height);
-    grad.addColorStop(0, theme.tokens.primary);
-    grad.addColorStop(0.55, theme.tokens.accent);
-    grad.addColorStop(1, theme.tokens.primary);
-    ctx.fillStyle = grad;
+    ctx.fillStyle = theme.tokens.primary;
     ctx.fillRect(0, 0, width, height);
 
     ctx.save();
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.22)";
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
     ctx.lineWidth = 10;
     for (let x = -height; x < width + height; x += 28) {
       ctx.beginPath();
@@ -128,12 +124,7 @@ export function ScratchPolaroid({
     ctx.fillText("Gosok Foto Kenangan", width / 2, height / 2 - 10);
     ctx.font = "500 12px sans-serif";
     ctx.fillText("Usap dengan jari atau kursor", width / 2, height / 2 + 14);
-  }, [
-    effectiveRevealed,
-    theme.tokens.primary,
-    theme.tokens.accent,
-    theme.tokens.onPrimary,
-  ]);
+  }, [effectiveRevealed, theme.tokens.primary, theme.tokens.onPrimary]);
 
   const checkScratchThreshold = useCallback(() => {
     const canvas = canvasRef.current;

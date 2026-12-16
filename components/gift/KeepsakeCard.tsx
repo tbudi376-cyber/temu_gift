@@ -195,7 +195,12 @@ export function KeepsakeCard({
               className="flex flex-1 items-center gap-1.5 px-2"
             >
               <span className="h-px flex-1 border-t border-dashed border-current opacity-45" />
-              <Heart className="h-3.5 w-3.5 shrink-0 text-[var(--primary)]" />
+              <Heart
+                className={[
+                  "h-3.5 w-3.5 shrink-0",
+                  nightSurface ? "text-[#F5D993]" : "text-[var(--primary)]",
+                ].join(" ")}
+              />
               <span className="h-px flex-1 border-t border-dashed border-current opacity-45" />
             </div>
 

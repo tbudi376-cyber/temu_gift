@@ -175,6 +175,7 @@ Seluruh warna antarmuka gift **wajib** merujuk pada lima preset **tema** resmi d
 **Font Sans Modern:** `Plus Jakarta Sans` (`--font-sans`, via `next/font/google`, bundel `.woff2` lokal).
 **Font Serif Elegan:** `Playfair Display` (`--font-serif`, via `next/font/google`, bundel `.woff2` lokal).
 **Font Script Romantis:** `Caveat` (`--font-script`, via `next/font/google`, bundel `.woff2` lokal; dibatasi ketat untuk tanda tangan surat dan caption polaroid).
+**Font Playful Tactile:** `Fredoka` (`--font-playful`, bobot `500/600/700`, via `next/font/google`, bundel `.woff2` lokal; dipakai khusus untuk heading, label kuis, tombol *chunky*, dan tiket perayaan pada `birthday-story`).
 
 **Character:** Perpaduan sans-serif geometris yang bersih dan nyaman dibaca di layar HP (`>= 16px` untuk mencegah *auto-zoom* iOS Safari), dipadukan dengan serif editorial yang memberi bobot emosional pada judul pembuka, kalimat sapaan, dan penutup, serta sentuhan script tulisan tangan khusus tanda tangan dan caption polaroid.
 
@@ -188,7 +189,7 @@ Seluruh warna antarmuka gift **wajib** merujuk pada lima preset **tema** resmi d
 
 **The Local Font Only Rule.** Seluruh huruf wajib dimuat lewat `next/font/google` agar terbundel sebagai berkas `.woff2` lokal saat `output: 'export'` dan menghasilkan nol permintaan ke CDN eksternal (`fonts.googleapis.com` / `fonts.gstatic.com`).
 
-**The Three-Pairing Ceiling Rule.** Sistem menggunakan tepat 3 keluarga huruf (`Plus Jakarta Sans`, `Playfair Display`, `Caveat`) untuk menjaga ukuran bundel halaman tetap ringan di koneksi seluler.
+**The Four-Pairing Ceiling Rule.** Sistem menggunakan tepat 4 keluarga huruf (`Plus Jakarta Sans`, `Playfair Display`, `Caveat`, `Fredoka`) untuk menjaga ukuran bundel halaman tetap ringan di koneksi seluler sekaligus memberi suara playful khusus bagi `birthday-story`.
 
 **The Script Restraint Rule.** Huruf script (`Caveat`) tidak boleh dipakai untuk isi surat panjang, opsi kuis, label formulir, pesan error, atau teks di bawah `20px` (`text-xl`).
 
@@ -277,11 +278,20 @@ Seluruh 3 template dan layar `UnlockScene` memakai lima primitif terstandar agar
 - **3 Mode Terpadu:** Pemilih radio/tombol berstatus `aria-pressed` untuk `Tanpa Musik`, `Lagu Pilihan`, dan `Tautan Spotify / YouTube` (`min-h-[44px]`).
 - **Daftar Lagu & Pratinjau (`<audio preload="none">`):** Tiap baris lagu memisahkan tombol pilih lagu (ikon centang + judul + artis + badge mood + durasi `font-mono`) dari tombol pratinjau `Putar` / `Hentikan` (`min-h-[44px]`, `aria-pressed`), menampilkan lencana `Sedang diputar` hanya pada lagu aktif, otomatis menghentikan audio saat berpindah mode atau unmount, menampilkan galat pemutaran secara aksesibel (`role="alert"`), dan menyediakan dua tombol pengalihan cepat (`Pakai Tautan Spotify / YouTube` atau `Pilih Tanpa Musik`) apabila daftar lagu kosong.
 
+### Primitif Taktil & Atmosfer Baru (Fase 6)
+Seluruh primitif Fase 6 tetap merujuk penuh pada 5 preset resmi `docs/TEMPLATES.md` §4 (`--bg`, `--surface`, `--text`, `--muted`, `--primary`, `--on-primary`, `--accent`, `--border`) dan menghormati `prefers-reduced-motion`:
+- **`SoundTogglePill`** (`components/gift/SoundTogglePill.tsx`): tombol mute/unmute SFX Web Audio (`lib/sfx.ts`, kunci `temu_gift_sfx_v1`) berukuran minimal `44×44px` dengan mode `inline` di header `SceneRunner` dan `floating` di pojok kanan atas `anniversary` (0 tabrakan dengan `MusicPlayer` kanan bawah maupun `"Atur Demo"` / `"Laporkan"` kiri bawah di `360px`).
+- **`WaxSealEnvelope`** (`components/gift/WaxSealEnvelope.tsx`): amplop kertas lipat 3D bersegel interaktif dalam 3 varian (`playful`, `romantic`, `stationery`), mendukung keyboard (`Enter`/`Space`), memicu `requestStartGiftMusic()` sinkron di klik pertama, dan meniadakan transisi panjang saat `prefers-reduced-motion` aktif.
+- **`ScratchPolaroid`** (`components/gift/ScratchPolaroid.tsx`): bingkai polaroid miring opsional (`-1.5deg` / `+1.5deg`) dengan lencana, caption `font-script` (`>= 20px`), serta mode `scratchable` berbasis Canvas 2D dan tombol aksesibel `"Buka foto langsung"` (`>= 44px`).
+- **`NightAtmosphereLayer`** (`components/gift/NightAtmosphereLayer.tsx`): lapisan langit malam berbintang, kunang-kunang, dan lentera SVG JSX melayang (`pointer-events: none`, deterministik tanpa `Math.random()`) khusus fase malam `anniversary`, disertai penyesuaian kontras tinggi (`#FFF5E4` / `#D8CFE8` di atas `#1B1830`–`#241C34`) bagi seluruh komponen di atasnya.
+- **`KeepsakeCard`** (`components/gift/KeepsakeCard.tsx`): kartu kenangan penutup fotogenik (`max-w-[380px]`) dalam 3 varian — `ticket` (`birthday-story`), `boarding-pass` (`anniversary`), dan `postmark` (`greeting-lite`).
+- **Tekstur CSS Ringan (`app/globals.css`) & `UnlockScene` Taktil:** utility `.gift-paper-dots`, `.gift-letter-lines`, `.gift-stationery-grain`, `.gift-chunky-btn`, serta lipatan amplop & umpan balik goyang `.animate-gift-shake` + SFX pada `UnlockScene` tanpa mengubah kontrak keamanan verifikasi sandi server.
+
 ## Do's and Don'ts
 
 ### Do:
 - **Do** rujuk dan implementasikan hanya kelima preset **tema** di `docs/TEMPLATES.md` §4 (`rose`, `midnight-gold`, `sage`, `sunset`, `ocean`) lewat token CSS `lib/themes.ts`.
-- **Do** muat seluruh huruf lewat `next/font/google` (`Plus Jakarta Sans`, `Playfair Display`, `Caveat`) agar 100% terbundel lokal tanpa CDN.
+- **Do** muat seluruh huruf lewat `next/font/google` (`Plus Jakarta Sans`, `Playfair Display`, `Caveat`, `Fredoka`) agar 100% terbundel lokal tanpa CDN.
 - **Do** jaga kontras teks minimal `4,5:1` (WCAG AA) dan batas kontrol/input minimal `3,0:1` (WCAG 1.4.11), serta target sentuh minimal `44×44px` (`48px` untuk kontrol utama).
 - **Do** tampilkan layar pembuka/pemuatan bertema segera di `/g` untuk menutupi jeda API `1,8–3,5` detik dan muat seluruh data **gift** dalam satu panggilan `getGift`.
 - **Do** hormati `prefers-reduced-motion` pada seluruh transisi Framer Motion maupun `canvas-confetti`, dan jalankan audio hanya setelah ketukan pertama pengguna.

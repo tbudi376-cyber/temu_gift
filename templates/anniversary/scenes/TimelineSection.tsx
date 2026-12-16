@@ -147,7 +147,7 @@ export function TimelineSection({
 
       <ol
         ref={listRef}
-        className="relative mt-8 space-y-7 border-l-2 border-dashed border-[var(--primary)]/45 pl-7 sm:pl-9"
+        className="relative ml-5 mt-8 space-y-7 border-l-2 border-dashed border-[var(--primary)]/45 pl-8 sm:ml-6 sm:pl-10"
       >
         {items.map((item, index) => {
           const validPhoto =
@@ -182,7 +182,7 @@ export function TimelineSection({
                     : `Stempel pos ${index + 1}: ${item.title}`
                 }
                 className={[
-                  "absolute -left-[51px] top-4 flex h-11 w-11 min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-full border-2 text-xs font-bold shadow-sm transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none sm:-left-[59px]",
+                  "absolute -left-[55px] top-4 flex h-11 w-11 min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-full border-2 text-xs font-bold shadow-sm transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none sm:-left-[63px]",
                   isStamped
                     ? "animate-gift-stamp-pop border-[var(--surface)] bg-[var(--primary)] text-[var(--on-primary)]"
                     : "border-[var(--primary)] bg-[var(--surface)] text-[var(--primary)]",
