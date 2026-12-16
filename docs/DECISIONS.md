@@ -303,3 +303,38 @@ Target: Deployment Web App Apps Script **`@11`** (`https://script.google.com/mac
   - Siklus E2E browser penuh (`Bagian A–C`) dijalankan lewat Playwright MCP terhadap `https://fase-5.temu-waktu-gift-spike.pages.dev` (`@11`) mencakup rute publik (`360×800` & `1280×800`), ketiga demo, `[MED-2]` (`0` `createOrder` sebelum klik), order uji `TW-3XZU7SM4` (`/pesan/anniversary` -> unggah foto & bukti bayar Drive -> `/preview` -> `/lacak` -> persetujuan admin -> `/kelola` terkunci -> `/g/uji-e2e-pw` pra-unlock `0` bocor -> unlock sandi -> foto Drive `naturalWidth > 0`, GSAP & tombol menghindar -> `Laporkan` `rpt_cur9hnbtqftu`).
   - Dua temuan console minor dari uji Playwright ditutup langsung: (1) menambahkan `app/icon.svg` untuk menghilangkan `404` `/favicon.ico`, dan (2) mengekstrak helper `lib/confetti.ts` (`confetti.create(undefined, { useWorker: false, resize: true })`) bagi `FinaleScene`, `ClosingSection`, `InteractiveSection`, dan `ClosingScene` agar `canvas-confetti` tidak membuat `blob:` Web Worker yang ditolak `Content-Security-Policy` ketat di `public/_headers`.
   - Verifikasi akhir pasca-patch: `npm run lint` (`0` error), `npx tsc --noEmit` (`0` error), Vitest frontend (`17` file / `156` tes lulus termasuk `tests/confetti.test.ts`), `npx next build --webpack` (`19/19` rute statis termasuk `/icon.svg`), serta verifikasi ulang Playwright pada server statis lokal ber-CSP ketat (`127.0.0.1:3411`) pada `/` dan `/demo/anniversary` menghasilkan `0` console error dan `0` warning.
+
+
+---
+
+## Fase 6 — Redesign 3 Template (Arah A: Tactile & Nuansa Berbeda) (16 Desember 2026)
+
+### Keputusan Teknis Baru (Fase 6)
+
+1. **Zero Breaking Change pada Skema `gift.json` & Backend Apps Script (`@11`):**
+   - Seluruh rombakan visual, atmosfer, dan interaksi dibangun murni di lapisan UI (`components/gift/`, `templates/*/scenes/`, `app/layout.tsx`, `app/globals.css`) tanpa menyentuh `apps-script/`, `templates/*/schema.ts`, `lib/order-schema.ts`, maupun `DynamicForm.tsx`, serta tanpa menambah paket npm baru.
+2. **Font `Fredoka` Self-Hosted (`next/font/google`):**
+   - Menambahkan `Fredoka` (`weight: ["500", "600", "700"]`, variabel `--font-playful`) di `app/layout.tsx` dan `app/globals.css` khusus karakter *playful* `birthday-story` (`IntroScene`, `QuizScene`, `FinaleScene`, `KeepsakeCard` varian `ticket`). Seluruh `.woff2` terbundel lokal di `out/_next/static/media/` dengan `0` permintaan CDN Google Fonts.
+3. **Engine Micro-SFX Web Audio Fail-Safe & Kontrol Mute Non-Tabrakan (`lib/sfx.ts` + `SoundTogglePill`):**
+   - Sintesis nada singkat (`tap`, `stamp`, `error`, `envelopeOpen`, `celebrate`) melalui `AudioContext` + `OscillatorNode` + `GainNode` dan getaran opsional `navigator.vibrate`, seluruhnya *fail-safe* di SSR maupun browser yang membatasi `localStorage` (`temu_gift_sfx_v1`) atau audio.
+   - `SoundTogglePill` memakai `useSyncExternalStore` agar bebas *hydration mismatch* dan ditempatkan `inline` di header `SceneRunner` (`steps`) serta `floating` di pojok kanan atas `anniversary` (`x: 300, y: 12, 44×44px` pada `360×800`) sehingga tidak bertabrakan dengan `MusicPlayer` (kanan bawah) maupun `"Atur Demo"` / `"Laporkan"` (kiri bawah).
+4. **Canvas `willReadFrequently`, Live-Region Reveal, & Aksesibilitas `WaxSealEnvelope`:**
+   - Pada `ScratchPolaroid.tsx`: menambahkan `{ willReadFrequently: true }` pada `canvas.getContext("2d")` untuk menghilangkan peringatan readback `getImageData` di Chromium, mengganti `setRevealed` updater bersampingan menjadi guard `revealedRef` yang bersih, mempertahankan elemen `role="status" aria-live="polite"` setelah foto terungkap (`FinaleScene` memakai `scratchable` + `initiallyRevealed={hasUnlockedPolaroid}`), menyediakan tombol `"Buka foto langsung"` (`min-h-[44px]`), dan membuka foto otomatis saat `prefers-reduced-motion: reduce`.
+   - Pada `WaxSealEnvelope.tsx`: memindahkan `aria-hidden="true"` hanya ke elemen dekoratif lipatan amplop (bukan pembungkus tombol segel utama) dan memastikan fokus berpindah mulus ke konten yang terbuka di `IntroScene` & `LetterSection`.
+5. **Jaminan Kontras Fase Malam `anniversary` & Lightbox Focus Retention:**
+   - Pada `anniversary`, saat `LetterSection`–`ClosingSection` memasuki viewport (`IntersectionObserver` `rootMargin: "-25% 0px -25% 0px"`), `NightAtmosphereLayer` menyala dengan langit gelap hangat (`#101122 -> #241C34`) berbintang/kunang-kunang/lentera deterministik. Seluruh kontrol di atas langit malam (`WaxSealEnvelope`, `KeepsakeCard` `boarding-pass`, `SoundTogglePill`, dan footer `ClosingSection`) memakai permukaan/teks/focus-outline berkontras tinggi (`>= 4.5:1` teks & `>= 3:1` outline di ke-5 preset tema termasuk `rose`, `sage`, `ocean`).
+   - Lightbox `GallerySection.tsx` melacak transisi buka/tutup lewat `wasOpenRef` agar navigasi `"Sebelumnya"`/`"Berikutnya"` tidak menarik fokus kembali ke tombol tutup `X`.
+
+### Hasil Verifikasi Fase 6 (`d0ee5f8`)
+
+- **Apps Script (`$HOME/.cache/temu_gift-exec/apps-script`):** `git diff master -- apps-script/` kosong; `npm run test` **19 file / 347 tes LULUS**.
+- **Frontend (`$HOME/.cache/temu_gift-exec`):**
+  - `npm run lint`: **0 error, 0 warning**.
+  - `npx tsc --noEmit`: **0 error**.
+  - `npm run test`: **19 file / 166 tes LULUS** (termasuk `tests/sfx.test.ts` 7 tes & `tests/tactile-helpers.test.ts` 3 tes).
+  - `NEXT_TEST_WASM_DIR=... npx next build --webpack`: **19/19 rute statis LULUS** (`Fredoka` `.woff2` terbundel lokal).
+- **Isolasi GSAP & Sanitasi `out/`:** `0` impor statis `gsap` di kode sumber; ke-4 chunk GSAP (`18.13da9d40760a09c0.js`, `744.4ab31f274ebb736e.js`, `911.3f3c12bdca9e18cf.js`, `c15bf2b0.2b185887a6abf7ca.js`) terisolasi khusus `anniversary` (`0` referensi pada `index.html`, `demo/{birthday-story,greeting-lite}.html`, `pesan/{birthday-story,greeting-lite}.html`, `syarat.html`, `privasi.html`, `404.html`); `0` CDN Google Fonts; `0` `dangerouslySetInnerHTML`; `0` rahasia.
+- **Playwright MCP pada `out/` Lokal Ber-CSP Ketat (`public/_headers` di `127.0.0.1:3411`, `360×800` & `1280×800`):**
+  - Rute teruji: `/`, `/demo/birthday-story` (amplop segel keyboard `Enter`, kuis salah+benar+stempel, surat bergaris washi tape, gosok `<canvas>` & `"Buka foto langsung"`, tiket penutup, preset `Midnight Gold` & `Sunset`, `"Uji Layar Kunci"`, dan `prefers-reduced-motion: reduce`), `/demo/greeting-lite` (amplop `stationery`, pesan, polaroid mini, kartu pos `postmark`), `/demo/anniversary` (hook, peta jalur pos + stempel, lightbox focus retention, fase malam `nightOpacity: "1"`, amplop romantis, tombol menghindar + `"Mau banget!"`, `boarding-pass`, cek koordinat anti-overlap di `360×800`), `/g/demo-sari-bimo`, serta `/g/demo-sari-kunci` (pra-unlock `0` kebocoran DOM, sandi salah -> `#unlock-error`, sandi `"bintang25"` -> terbuka).
+  - Hasil: **0 console error**, **0 warning**, **0 page error**, dan **0 horizontal overflow** di seluruh rute & viewport.
+- **Whole-Branch Code Review (`master..HEAD`):** Menemukan 1 Critical (`aria-hidden` pada pembungkus tombol segel `WaxSealEnvelope`) & 4 Important (focus steal lightbox, focus drop pasca-buka amplop, kontras teks `opacity-50`/`opacity-75`, dan kontras outline fokus malam di `rose`/`sage`/`ocean`) — seluruhnya diperbaiki di `d0ee5f8` dan diverifikasi ulang lewat lint, tsc, Vitest, build, isolasi GSAP, dan Playwright MCP.
