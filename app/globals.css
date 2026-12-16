@@ -4,6 +4,177 @@
   --font-sans: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
   --font-serif: var(--font-serif), ui-serif, Georgia, serif;
   --font-script: var(--font-script), cursive;
+  --font-playful: var(--font-playful), var(--font-sans), ui-sans-serif, sans-serif;
+}
+
+/* Tekstur kertas bertitik halus berbasis token tema */
+.gift-paper-dots {
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--text) 10%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: 18px 18px;
+}
+
+/* Garis buku catatan halus untuk surat */
+.gift-letter-lines {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 31px,
+    color-mix(in srgb, var(--border) 65%, transparent) 31px,
+    color-mix(in srgb, var(--border) 65%, transparent) 32px
+  );
+}
+
+/* Tekstur kartu pos/stationery hangat berbasis garis diagonal sangat tipis */
+.gift-stationery-grain {
+  background-image:
+    radial-gradient(
+      color-mix(in srgb, var(--primary) 6%, transparent) 0.75px,
+      transparent 0.75px
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--bg) 96%, var(--primary) 4%),
+      var(--bg)
+    );
+  background-size: 22px 22px, 100% 100%;
+}
+
+/* Tombol stiker chunky dengan shadow solid yang turun saat ditekan */
+.gift-chunky-btn {
+  border-width: 2px;
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--text) 78%, var(--primary));
+  box-shadow: 0 4px 0 color-mix(in srgb, var(--text) 78%, var(--primary));
+  transition:
+    transform 120ms ease,
+    box-shadow 120ms ease,
+    opacity 150ms ease;
+}
+
+.gift-chunky-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 5px 0 color-mix(in srgb, var(--text) 78%, var(--primary));
+}
+
+.gift-chunky-btn:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--text) 78%, var(--primary));
+}
+
+@keyframes gift-twinkle {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.15);
+  }
+}
+
+@keyframes gift-firefly {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(0.9);
+    opacity: 0.35;
+  }
+  35% {
+    transform: translate3d(12px, -14px, 0) scale(1.15);
+    opacity: 0.9;
+  }
+  70% {
+    transform: translate3d(-10px, -22px, 0) scale(1);
+    opacity: 0.65;
+  }
+}
+
+@keyframes gift-lantern-rise {
+  0% {
+    transform: translate3d(0, 12vh, 0) scale(0.85);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.92;
+  }
+  85% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate3d(var(--lantern-drift, 14px), -105vh, 0) scale(1.04);
+    opacity: 0;
+  }
+}
+
+@keyframes gift-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-6px);
+  }
+  40% {
+    transform: translateX(6px);
+  }
+  60% {
+    transform: translateX(-4px);
+  }
+  80% {
+    transform: translateX(4px);
+  }
+}
+
+@keyframes gift-stamp-pop {
+  0% {
+    transform: scale(0.65) rotate(-10deg);
+    opacity: 0.4;
+  }
+  65% {
+    transform: scale(1.14) rotate(3deg);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+}
+
+@keyframes gift-seal-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.06);
+  }
+}
+
+.animate-gift-twinkle {
+  animation: gift-twinkle 3.4s ease-in-out infinite;
+}
+
+.animate-gift-firefly {
+  animation: gift-firefly 6.8s ease-in-out infinite;
+}
+
+.animate-gift-lantern-rise {
+  animation: gift-lantern-rise 11s linear infinite;
+}
+
+.animate-gift-shake {
+  animation: gift-shake 360ms ease-in-out;
+}
+
+.animate-gift-stamp-pop {
+  animation: gift-stamp-pop 340ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.animate-gift-seal-pulse {
+  animation: gift-seal-pulse 2.4s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -13,5 +184,18 @@
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     scroll-behavior: auto !important;
+  }
+
+  .animate-gift-twinkle,
+  .animate-gift-firefly,
+  .animate-gift-lantern-rise,
+  .animate-gift-shake,
+  .animate-gift-stamp-pop,
+  .animate-gift-seal-pulse {
+    animation: none !important;
+  }
+
+  .gift-chunky-btn {
+    transition: none !important;
   }
 }

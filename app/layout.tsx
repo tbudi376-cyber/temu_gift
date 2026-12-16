@@ -1,5 +1,10 @@
 import type { Metadata } from "next";
-import { Caveat, Playfair_Display, Plus_Jakarta_Sans } from "next/font/google";
+import {
+  Caveat,
+  Fredoka,
+  Playfair_Display,
+  Plus_Jakarta_Sans,
+} from "next/font/google";
 import {
   getSiteUrl,
   OG_DEFAULT_IMAGE_HEIGHT,
@@ -22,6 +27,13 @@ const playfairDisplay = Playfair_Display({
 
 const caveat = Caveat({
   variable: "--font-script",
+  subsets: ["latin"],
+  display: "swap",
+});
+
+const fredoka = Fredoka({
+  weight: ["500", "600", "700"],
+  variable: "--font-playful",
   subsets: ["latin"],
   display: "swap",
 });
@@ -65,7 +77,7 @@ export default function RootLayout({
   return (
     <html
       lang="id"
-      className={`${plusJakartaSans.variable} ${playfairDisplay.variable} ${caveat.variable}`}
+      className={`${plusJakartaSans.variable} ${playfairDisplay.variable} ${caveat.variable} ${fredoka.variable}`}
     >
       <body className="min-h-screen antialiased font-sans">{children}</body>
     </html>
