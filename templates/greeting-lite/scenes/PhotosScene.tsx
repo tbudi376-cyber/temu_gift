@@ -1,10 +1,9 @@
 "use client";
 
 import { motion, useReducedMotion } from "framer-motion";
-import {
-  GiftMediaFrame,
-  GiftPrimaryButton,
-} from "@/components/gift/GiftPrimitives";
+import { GiftPrimaryButton } from "@/components/gift/GiftPrimitives";
+import { ScratchPolaroid } from "@/components/gift/ScratchPolaroid";
+import { playSfx } from "@/lib/sfx";
 import {
   MAX_GREETING_LITE_PHOTOS,
   type GreetingLiteContent,
@@ -14,8 +13,8 @@ import type { SceneProps } from "@/templates/types";
 const NEUTRAL_PHOTO_ALT = "Foto kenangan";
 
 /**
- * Scene foto opsional `greeting-lite` untuk 1 foto besar di tengah
- * atau grid bersih 2-4 foto (maksimal 4 foto).
+ * Scene foto opsional `greeting-lite` menampilkan 1–4 polaroid mini miring bergantian
+ * dengan caption tulisan tangan hangat.
  */
 export function PhotosScene({
   content,
@@ -62,44 +61,42 @@ export function PhotosScene({
         </h1>
 
         {isSinglePhoto ? (
-          <figure className="mx-auto mt-6 w-full max-w-md">
-            <GiftMediaFrame
+          <div className="mx-auto mt-7 w-full max-w-md">
+            <ScratchPolaroid
               src={photoUrls[photos[0].assetId]}
               alt={photos[0].caption.trim() || NEUTRAL_PHOTO_ALT}
+              caption={photos[0].caption.trim() || undefined}
+              tilt="left"
+              scratchable={false}
               loading="eager"
             />
-            {photos[0].caption.trim() ? (
-              <figcaption className="mt-3 break-words text-center text-sm leading-relaxed text-[var(--muted)]">
-                {photos[0].caption.trim()}
-              </figcaption>
-            ) : null}
-          </figure>
+          </div>
         ) : (
-          <div className="mt-6 grid w-full grid-cols-1 gap-5 sm:grid-cols-2">
+          <div className="mt-7 grid w-full grid-cols-1 gap-6 sm:grid-cols-2">
             {photos.map((photo, index) => {
               const trimmedCaption = photo.caption.trim();
               return (
-                <figure key={`${photo.assetId}-${index}`} className="w-full">
-                  <GiftMediaFrame
-                    src={photoUrls[photo.assetId]}
-                    alt={trimmedCaption || `${NEUTRAL_PHOTO_ALT} ${index + 1}`}
-                    loading={index < 2 ? "eager" : "lazy"}
-                  />
-                  {trimmedCaption ? (
-                    <figcaption className="mt-2.5 break-words text-sm leading-relaxed text-[var(--muted)]">
-                      {trimmedCaption}
-                    </figcaption>
-                  ) : null}
-                </figure>
+                <ScratchPolaroid
+                  key={`${photo.assetId}-${index}`}
+                  src={photoUrls[photo.assetId]}
+                  alt={trimmedCaption || `${NEUTRAL_PHOTO_ALT} ${index + 1}`}
+                  caption={trimmedCaption || undefined}
+                  tilt={index % 2 === 0 ? "left" : "right"}
+                  scratchable={false}
+                  loading={index < 2 ? "eager" : "lazy"}
+                />
               );
             })}
           </div>
         )}
 
-        <div className="mt-8 flex justify-center">
+        <div className="mt-9 flex justify-center">
           <GiftPrimaryButton
             type="button"
-            onClick={onNext}
+            onClick={() => {
+              playSfx("tap");
+              onNext();
+            }}
             className="w-full sm:w-auto sm:min-w-[180px]"
           >
             Lanjut

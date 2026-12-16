@@ -6,6 +6,7 @@ import {
   GiftPaperCard,
   GiftPrimaryButton,
 } from "@/components/gift/GiftPrimitives";
+import { playSfx } from "@/lib/sfx";
 import type { MotionStyle } from "@/lib/themes";
 import type { GreetingLiteContent } from "@/templates/greeting-lite/schema";
 import type { SceneProps } from "@/templates/types";
@@ -23,7 +24,7 @@ const TICK_INTERVAL_MS: Record<MotionStyle, number> = {
 };
 
 /**
- * Scene pesan utama `greeting-lite` dalam satu permukaan kertas surat bersih
+ * Scene pesan utama `greeting-lite` dalam kartu stationery hangat berbingkai sudut
  * dengan efek ketik bertahap yang menghormati `prefers-reduced-motion`.
  */
 export function MessageScene({
@@ -100,7 +101,22 @@ export function MessageScene({
             : { duration: theme.motionConfig.durationSec, ease: easeTuple }
         }
       >
-        <GiftPaperCard as="article" padding="lg" className="w-full">
+        <GiftPaperCard
+          as="article"
+          elevation="subtle"
+          padding="lg"
+          className="gift-stationery-grain relative w-full overflow-hidden"
+        >
+          {/* Bingkai sudut kartu pos halus */}
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute top-3 left-3 h-4 w-4 border-t-2 border-l-2 border-[var(--primary)]/35"
+          />
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute right-3 bottom-3 h-4 w-4 border-r-2 border-b-2 border-[var(--primary)]/35"
+          />
+
           <header className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-4">
             <h1
               id="greeting-message-heading"
@@ -149,7 +165,10 @@ export function MessageScene({
       <div className="mt-7 flex justify-center sm:justify-start">
         <GiftPrimaryButton
           type="button"
-          onClick={onNext}
+          onClick={() => {
+            playSfx("tap");
+            onNext();
+          }}
           className="w-full sm:w-auto sm:min-w-[180px]"
         >
           Lanjut

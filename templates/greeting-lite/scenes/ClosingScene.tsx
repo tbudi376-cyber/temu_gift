@@ -3,8 +3,10 @@
 import { useEffect } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { GiftBrandFooter } from "@/components/gift/GiftPrimitives";
+import { KeepsakeCard } from "@/components/gift/KeepsakeCard";
 import { useGiftTheme } from "@/components/gift/ThemeProvider";
 import { fireConfetti, resetConfetti } from "@/lib/confetti";
+import { playSfx } from "@/lib/sfx";
 import {
   getGreetingOccasionMeta,
   type GreetingLiteContent,
@@ -12,8 +14,9 @@ import {
 import type { SceneProps } from "@/templates/types";
 
 /**
- * Scene penutup `greeting-lite` yang menyesuaikan efek konfeti berdasarkan `occasion`
- * (tanpa konfeti untuk momen seperti `maaf` atau saat `prefers-reduced-motion` aktif).
+ * Scene penutup `greeting-lite` menampilkan kartu pos keepsake berstempel pos SVG
+ * dan menyesuaikan efek konfeti/suara berdasarkan `occasion`
+ * (0 konfeti untuk `maaf`, `terima_kasih`, dan `custom`).
  */
 export function ClosingScene({
   content,
@@ -37,6 +40,7 @@ export function ClosingScene({
       if (cancelled) {
         return;
       }
+      playSfx("celebrate");
       fireConfetti({
         particleCount: 40,
         spread: 58,
@@ -61,6 +65,8 @@ export function ClosingScene({
   const trimmedClosingText = content.scenes.closing.text.trim();
   const trimmedSignature = content.scenes.closing.signature.trim();
   const trimmedSender = content.sender.name.trim();
+  const recipientDisplay =
+    content.recipient.nickname.trim() || content.recipient.name.trim();
   const signatureDisplay =
     trimmedSignature || (trimmedSender ? `Dari ${trimmedSender}` : "");
 
@@ -78,7 +84,7 @@ export function ClosingScene({
   return (
     <section
       aria-labelledby="greeting-closing-heading"
-      className="mx-auto flex w-full max-w-md flex-col items-center pt-4 pb-20 text-center"
+      className="gift-stationery-grain mx-auto flex w-full max-w-md flex-col items-center rounded-3xl px-2 pt-4 pb-20 text-center"
     >
       <motion.div
         initial={
@@ -92,20 +98,28 @@ export function ClosingScene({
         transition={fadeTransition}
         className="flex w-full flex-col items-center"
       >
-        <h1
-          id="greeting-closing-heading"
-          className="max-w-md break-words font-serif text-2xl font-semibold leading-snug text-[var(--text)] sm:text-3xl"
-        >
+        <h1 id="greeting-closing-heading" className="sr-only">
           {trimmedClosingText || "Terima kasih sudah membaca"}
         </h1>
 
-        {signatureDisplay ? (
-          <p className="mt-6 break-words font-script text-2xl leading-snug text-[var(--primary)] sm:text-[28px]">
-            {signatureDisplay}
-          </p>
-        ) : null}
+        <KeepsakeCard
+          variant="postmark"
+          badge={occasionMeta.label}
+          recipientName={recipientDisplay || undefined}
+          headline={trimmedClosingText || "Terima kasih sudah membaca"}
+          signature={signatureDisplay || undefined}
+        />
 
-        <GiftBrandFooter onRestart={onRestart} />
+        <GiftBrandFooter
+          onRestart={
+            onRestart
+              ? () => {
+                  playSfx("tap");
+                  onRestart();
+                }
+              : undefined
+          }
+        />
       </motion.div>
     </section>
   );

@@ -11,7 +11,8 @@ import {
   Sun,
   type LucideIcon,
 } from "lucide-react";
-import { GiftPrimaryButton } from "@/components/gift/GiftPrimitives";
+import { requestStartGiftMusic } from "@/components/gift/MusicPlayer";
+import { WaxSealEnvelope } from "@/components/gift/WaxSealEnvelope";
 import {
   getGreetingOccasionMeta,
   type GreetingLiteContent,
@@ -30,7 +31,8 @@ const OCCASION_ICONS: Readonly<Record<GreetingOccasion, LucideIcon>> = {
 };
 
 /**
- * Scene sampul ringan `greeting-lite` dengan ikon momen, sapaan penerima, dan tombol buka pesan.
+ * Scene sampul `greeting-lite` bergaya amplop stationery hangat dengan segel momen
+ * yang memicu pemutaran musik latar secara sinkron lalu membuka kartu pesan.
  */
 export function CoverScene({
   content,
@@ -60,46 +62,32 @@ export function CoverScene({
 
   return (
     <section
-      aria-labelledby="greeting-cover-heading"
-      className="mx-auto flex w-full max-w-md flex-col items-center pt-4 pb-16 text-center"
+      aria-label="Sampul kartu ucapan"
+      className="gift-stationery-grain mx-auto flex w-full max-w-md flex-col items-center rounded-3xl px-2 pt-3 pb-16 text-center"
     >
       <motion.div
         initial={shouldReduceMotion ? false : { opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         transition={motionTransition}
-        className="flex w-full flex-col items-center"
+        className="w-full"
       >
-        <div
-          aria-hidden="true"
-          className="flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--surface)] text-[var(--primary)]"
-        >
-          <OccasionIcon className="h-6 w-6" />
-        </div>
-
-        <p className="mt-5 text-xs font-medium tracking-wider uppercase text-[var(--muted)]">
-          {occasionMeta.badge}
-        </p>
-
-        <p className="mt-3 text-sm font-medium text-[var(--primary)]">
-          {recipientDisplayName ? `Untuk ${recipientDisplayName}` : "Untukmu"}
-        </p>
-
-        <h1
-          id="greeting-cover-heading"
-          className="mt-3 break-words font-serif text-3xl font-semibold leading-tight text-[var(--text)] sm:text-4xl"
-        >
-          {coverTitle}
-        </h1>
-
-        <div className="mt-9 w-full sm:w-auto">
-          <GiftPrimaryButton
-            type="button"
-            onClick={onNext}
-            className="w-full sm:w-auto sm:min-w-[180px]"
-          >
-            Buka Pesan
-          </GiftPrimaryButton>
-        </div>
+        <WaxSealEnvelope
+          variant="stationery"
+          badge={occasionMeta.badge}
+          sealIcon={<OccasionIcon className="h-6 w-6" aria-hidden="true" />}
+          recipientLabel={
+            recipientDisplayName ? `Untuk ${recipientDisplayName}` : "Untukmu"
+          }
+          title={coverTitle}
+          sealLabel="Buka Pesan"
+          actionHint="Ketuk segel kartu ucapan untuk membuka pesan"
+          onOpen={() => {
+            requestStartGiftMusic();
+          }}
+          onOpened={() => {
+            onNext();
+          }}
+        />
       </motion.div>
     </section>
   );
