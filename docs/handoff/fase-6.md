@@ -66,3 +66,14 @@
    - Pastikan menggosok foil di `FinaleScene` (`birthday-story`) terasa responsif di layar sentuh tanpa memicu *pull-to-refresh* atau gulir halaman tidak sengaja, dan transisi siang → malam + lentera di `anniversary` terasa mulus di HP kelas menengah.
 3. **Inspeksi Visual Lintas 5 Preset Tema di Preview Cloudflare Pages:**
    - Deploy preview branch `fase-6-template-redesign` (`wrangler pages deploy ... --branch=fase-6-template-redesign`) lalu cek kelima preset via tombol `"Atur Demo"` pada `/demo/birthday-story`, `/demo/anniversary`, dan `/demo/greeting-lite`.
+
+
+---
+
+## 5. Pembaruan UAT Mobile (22 Desember 2026)
+
+Perbaikan berdasarkan temuan uji manual pemilik di HP pada branch `fase-6-template-redesign`:
+1. **Progressive reveal bertahap `anniversary`:** `InteractiveSection` dan `ClosingSection` tidak di-mount sebelum segel amplop surat dibuka dan tombol lanjut (`"Lanjut ke Pertanyaan"` → `"Ya"` → `"Buka Boarding Pass Kenangan"`, atau `"Tetap lanjut ke penutup"` setelah 5× dodge) ditekan; `data-anniv-reveal=""` dilepas dari section dinamis; seluruh state tahap di-reset saat `"Putar ulang cerita"`.
+2. **Progressive reveal tiket `birthday-story`:** di `FinaleScene`, thumbnail foto, `KeepsakeCard` (`KADO ULANG TAHUN`), footer, dan konfeti/SFX `celebrate` ditunda sampai `ScratchPolaroid` terbuka (lewat gosokan atau `"Buka foto langsung"`), kecuali bila tanpa foto atau `prefers-reduced-motion: reduce`.
+3. **Stabilitas hitbox tombol segel amplop (`app/globals.css`):** `@keyframes gift-seal-pulse` diubah dari `transform: scale(...)` menjadi halo `box-shadow`.
+4. **Verifikasi Ulang:** Apps Script `19/347` tes lulus (`git diff master -- apps-script/` kosong), Frontend `lint` / `tsc` / `19/166` tes / `19/19` build statis lulus, `0` leak GSAP, dan Playwright MCP `360×800` ber-CSP ketat membuktikan seluruh transisi `0 → 1` serta klik langsung tombol segel berhasil dengan **0 console error, 0 warning, 0 page error, dan 0 horizontal overflow**.

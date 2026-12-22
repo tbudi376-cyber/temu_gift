@@ -338,3 +338,18 @@ Target: Deployment Web App Apps Script **`@11`** (`https://script.google.com/mac
   - Rute teruji: `/`, `/demo/birthday-story` (amplop segel keyboard `Enter`, kuis salah+benar+stempel, surat bergaris washi tape, gosok `<canvas>` & `"Buka foto langsung"`, tiket penutup, preset `Midnight Gold` & `Sunset`, `"Uji Layar Kunci"`, dan `prefers-reduced-motion: reduce`), `/demo/greeting-lite` (amplop `stationery`, pesan, polaroid mini, kartu pos `postmark`), `/demo/anniversary` (hook, peta jalur pos + stempel, lightbox focus retention, fase malam `nightOpacity: "1"`, amplop romantis, tombol menghindar + `"Mau banget!"`, `boarding-pass`, cek koordinat anti-overlap di `360×800`), `/g/demo-sari-bimo`, serta `/g/demo-sari-kunci` (pra-unlock `0` kebocoran DOM, sandi salah -> `#unlock-error`, sandi `"bintang25"` -> terbuka).
   - Hasil: **0 console error**, **0 warning**, **0 page error**, dan **0 horizontal overflow** di seluruh rute & viewport.
 - **Whole-Branch Code Review (`master..HEAD`):** Menemukan 1 Critical (`aria-hidden` pada pembungkus tombol segel `WaxSealEnvelope`) & 4 Important (focus steal lightbox, focus drop pasca-buka amplop, kontras teks `opacity-50`/`opacity-75`, dan kontras outline fokus malam di `rose`/`sage`/`ocean`) — seluruhnya diperbaiki di `d0ee5f8` dan diverifikasi ulang lewat lint, tsc, Vitest, build, isolasi GSAP, dan Playwright MCP.
+
+
+### Pembaruan UAT Mobile — Progressive Reveal & Stabilitas Segel (22 Desember 2026)
+
+1. **Progressive Reveal Bertahap `anniversary` (`AnniversaryScrollExperience`, `LetterSection`, `InteractiveSection`, `ClosingSection`):**
+   - `InteractiveSection` dan `ClosingSection` (Boarding Pass) kini tidak dirender ke DOM sebelum penerima membuka segel amplop surat dan menekan `"Lanjut ke Pertanyaan"` (atau `"Buka Boarding Pass Kenangan"` bila interaktif nonaktif / setelah klik `"Ya"`). Tersedia pula tautan aksesibel `"Tetap lanjut ke penutup"` setelah 5 percobaan tombol menghindar.
+   - `data-anniv-reveal=""` dilepas dari `InteractiveSection` & `ClosingSection` (diganti transisi `motion.div` langsung) agar section yang di-mount dinamis pasca-init GSAP tidak terjebak di `opacity: 0`. Seluruh state tahap di-reset saat `"Putar ulang cerita"`.
+2. **Progressive Reveal Tiket `birthday-story` (`FinaleScene`):**
+   - Saat ada foto dan `prefers-reduced-motion` nonaktif, `FinaleScene` menampilkan `ScratchPolaroid` sebagai fokus utama lebih dulu; thumbnail foto, `KeepsakeCard` (`KADO ULANG TAHUN`), footer, serta `playSfx("celebrate")` + konfeti baru muncul satu kali (`hasCelebratedRef`) setelah polaroid terbuka lewat gosokan atau tombol `"Buka foto langsung"`.
+3. **Stabilitas Hitbox Segel (`app/globals.css`):**
+   - `@keyframes gift-seal-pulse` diubah dari `transform: scale(...)` menjadi animasi halo `box-shadow` agar posisi dan ukuran hitbox tombol segel tetap diam saat diketuk.
+4. **Verifikasi Ulang & Preview:**
+   - Apps Script `npm run test`: **19 file / 347 tes LULUS** (`git diff master -- apps-script/` kosong).
+   - Frontend: `npm run lint` (`0` error/warning), `npx tsc --noEmit` (`0` error), `npm run test` (**19 file / 166 tes LULUS**), `npx next build --webpack` (**19/19 rute statis**, `0` leak 4 chunk GSAP, `0` CDN).
+   - Playwright MCP (`127.0.0.1:3411` ber-CSP `public/_headers`, `360×800`): membuktikan count `0 -> 1` pada tiap gerbang `anniversary` (termasuk klik langsung tombol segel `.first().click()`, skip setelah 5× dodge, dan reset restart) dan `birthday-story` (sebelum/sesudah `"Buka foto langsung"` dan gosok pointer `<canvas>`), dengan **0 console error**, **0 warning**, **0 page error**, dan **0 horizontal overflow**.
