@@ -353,3 +353,8 @@ Target: Deployment Web App Apps Script **`@11`** (`https://script.google.com/mac
    - Apps Script `npm run test`: **19 file / 347 tes LULUS** (`git diff master -- apps-script/` kosong).
    - Frontend: `npm run lint` (`0` error/warning), `npx tsc --noEmit` (`0` error), `npm run test` (**19 file / 166 tes LULUS**), `npx next build --webpack` (**19/19 rute statis**, `0` leak 4 chunk GSAP, `0` CDN).
    - Playwright MCP (`127.0.0.1:3411` ber-CSP `public/_headers`, `360×800`): membuktikan count `0 -> 1` pada tiap gerbang `anniversary` (termasuk klik langsung tombol segel `.first().click()`, skip setelah 5× dodge, dan reset restart) dan `birthday-story` (sebelum/sesudah `"Buka foto langsung"` dan gosok pointer `<canvas>`), dengan **0 console error**, **0 warning**, **0 page error**, dan **0 horizontal overflow**.
+
+### Konfirmasi Uji Manual HP Final & Penutupan Branch (22 Desember 2026)
+
+- Pemilik proyek mengonfirmasi hasil uji ulang preview Cloudflare Pages (`https://fase-6-template-redesign.temu-waktu-gift-spike.pages.dev`, deployment `ea481716`) di perangkat HP sudah pas dan rapi (progressive reveal `anniversary` & `birthday-story`, stabilitas hitbox tombol segel, serta tampilan lintas tema).
+- Branch `fase-6-template-redesign` digabung lokal ke `master` (Opsi 1 `finishing-a-development-branch`, tanpa `git push` ke remote).

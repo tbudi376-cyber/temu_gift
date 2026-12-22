@@ -1,7 +1,7 @@
 # Handoff Fase 6 — Redesign 3 Template (Arah A: Tactile & Nuansa Berbeda)
 
-**Tanggal:** 16 Desember 2026  
-**Cabang:** `fase-6-template-redesign` (dari `master` `86d04a8`, belum di-merge/push otomatis)  
+**Tanggal:** 22 Desember 2026  
+**Cabang:** `fase-6-template-redesign` -> digabung lokal ke `master` (tanpa `git push` ke remote)  
 **Kompatibilitas Backend:** 100% kompatibel dengan Google Apps Script **`@11`** (`0` perubahan di `apps-script/`, `templates/*/schema.ts`, `lib/order-schema.ts`, dan `DynamicForm.tsx`).  
 **Status Code Review & Verifikasi:** Seluruh temuan Critical/Important pada review cabang telah diperbaiki (`d0ee5f8`) dan seluruh gerbang verifikasi (Apps Script, Frontend lint/tsc/Vitest/build, isolasi GSAP, dan Playwright MCP ber-CSP ketat) lulus bersih.
 
@@ -77,3 +77,8 @@ Perbaikan berdasarkan temuan uji manual pemilik di HP pada branch `fase-6-templa
 2. **Progressive reveal tiket `birthday-story`:** di `FinaleScene`, thumbnail foto, `KeepsakeCard` (`KADO ULANG TAHUN`), footer, dan konfeti/SFX `celebrate` ditunda sampai `ScratchPolaroid` terbuka (lewat gosokan atau `"Buka foto langsung"`), kecuali bila tanpa foto atau `prefers-reduced-motion: reduce`.
 3. **Stabilitas hitbox tombol segel amplop (`app/globals.css`):** `@keyframes gift-seal-pulse` diubah dari `transform: scale(...)` menjadi halo `box-shadow`.
 4. **Verifikasi Ulang:** Apps Script `19/347` tes lulus (`git diff master -- apps-script/` kosong), Frontend `lint` / `tsc` / `19/166` tes / `19/19` build statis lulus, `0` leak GSAP, dan Playwright MCP `360×800` ber-CSP ketat membuktikan seluruh transisi `0 → 1` serta klik langsung tombol segel berhasil dengan **0 console error, 0 warning, 0 page error, dan 0 horizontal overflow**.
+
+### Konfirmasi Uji Manual HP Final & Status Merge
+- **Preview Cloudflare Pages Teruji:** https://fase-6-template-redesign.temu-waktu-gift-spike.pages.dev (deployment `ea481716`).
+- **Status Uji Manual HP (Pemilik):** **Lulus** — tampilan dan alur interaksi baru (`anniversary` progressive reveal, `birthday-story` scratch-to-ticket reveal, `greeting-lite`, dan stabilitas tombol segel) dikonfirmasi pas dan rapi di HP pada 22 Desember 2026.
+- **Integrasi Branch:** Digabung lokal ke `master` (Opsi 1 `finishing-a-development-branch`, tanpa `git push` ke remote).
