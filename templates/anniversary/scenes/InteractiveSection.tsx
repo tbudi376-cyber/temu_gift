@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Heart } from "lucide-react";
+import { motion } from "framer-motion";
+import { ArrowDown, Heart } from "lucide-react";
 import {
   GiftPaperCard,
   GiftPrimaryButton,
@@ -18,7 +19,10 @@ export interface InteractiveSectionProps {
   noLabel: string;
   afterYes: string;
   shouldReduceMotion: boolean;
+  closingRevealed?: boolean;
+  isNightActive?: boolean;
   onAnswerYes?: () => void;
+  onContinueToClosing?: () => void;
 }
 
 interface ArenaSlot {
@@ -57,7 +61,9 @@ export function InteractiveSection({
   noLabel,
   afterYes,
   shouldReduceMotion,
+  closingRevealed = false,
   onAnswerYes,
+  onContinueToClosing,
 }: InteractiveSectionProps) {
   const theme = useGiftTheme();
   const [attempts, setAttempts] = useState(0);
@@ -144,12 +150,38 @@ export function InteractiveSection({
         ? TEASING_MESSAGES[Math.min(attempts - 1, TEASING_MESSAGES.length - 1)]
         : "";
 
+  const canSkipToClosing =
+    !answeredYes &&
+    attempts >= MAX_DODGE_ATTEMPTS &&
+    !closingRevealed &&
+    Boolean(onContinueToClosing);
+
   return (
     <section
+      id="anniversary-interactive"
       aria-labelledby="anniversary-interactive-heading"
-      className="mx-auto w-full max-w-xl px-5 py-10"
+      className={[
+        "mx-auto w-full max-w-xl scroll-mt-8 px-5 pt-10",
+        closingRevealed ? "pb-10" : "pb-28",
+      ].join(" ")}
     >
-      <div data-anniv-reveal="">
+      <motion.div
+        initial={shouldReduceMotion ? false : { opacity: 0, y: 14 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={
+          shouldReduceMotion
+            ? { duration: 0.01 }
+            : {
+                duration: theme.motionConfig.durationSec * 0.75,
+                ease: [
+                  theme.motionConfig.ease[0],
+                  theme.motionConfig.ease[1],
+                  theme.motionConfig.ease[2],
+                  theme.motionConfig.ease[3],
+                ],
+              }
+        }
+      >
         <GiftPaperCard
           elevation="lifted"
           padding="lg"
@@ -214,6 +246,21 @@ export function InteractiveSection({
               >
                 {liveStatusMessage}
               </p>
+
+              {canSkipToClosing ? (
+                <div className="mt-4 flex justify-center">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playSfx("tap");
+                      onContinueToClosing?.();
+                    }}
+                    className="inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-xl px-4 py-2 text-sm font-medium text-[var(--primary)] underline underline-offset-4 transition-colors hover:bg-[var(--bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                  >
+                    Tetap lanjut ke penutup
+                  </button>
+                </div>
+              ) : null}
             </>
           ) : (
             <div
@@ -229,10 +276,26 @@ export function InteractiveSection({
               <p className="mt-4 break-words font-serif text-lg leading-relaxed text-[var(--text)] sm:text-xl">
                 {afterYes}
               </p>
+
+              {!closingRevealed && onContinueToClosing ? (
+                <div className="mt-6 flex justify-center">
+                  <GiftPrimaryButton
+                    type="button"
+                    onClick={() => {
+                      playSfx("tap");
+                      onContinueToClosing();
+                    }}
+                    className="w-full sm:w-auto sm:min-w-[220px]"
+                  >
+                    <span>Buka Boarding Pass Kenangan</span>
+                    <ArrowDown className="h-4 w-4" aria-hidden="true" />
+                  </GiftPrimaryButton>
+                </div>
+              ) : null}
             </div>
           )}
         </GiftPaperCard>
-      </div>
+      </motion.div>
     </section>
   );
 }

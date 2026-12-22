@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, type CSSProperties } from "react";
+import { motion } from "framer-motion";
 import { GiftBrandFooter } from "@/components/gift/GiftPrimitives";
 import { KeepsakeCard } from "@/components/gift/KeepsakeCard";
 import { useGiftTheme } from "@/components/gift/ThemeProvider";
@@ -90,15 +91,33 @@ export function ClosingSection({
 
   return (
     <section
+      id="anniversary-closing"
       ref={sectionRef}
       aria-labelledby="anniversary-closing-heading"
-      className="mx-auto flex w-full max-w-xl flex-col items-center px-5 pt-10 pb-28 text-center"
+      className="mx-auto flex w-full max-w-xl scroll-mt-8 flex-col items-center px-5 pt-10 pb-28 text-center"
     >
       <h2 id="anniversary-closing-heading" className="sr-only">
         {headline}
       </h2>
 
-      <div data-anniv-reveal="" className="w-full">
+      <motion.div
+        initial={shouldReduceMotion ? false : { opacity: 0, y: 14 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={
+          shouldReduceMotion
+            ? { duration: 0.01 }
+            : {
+                duration: theme.motionConfig.durationSec * 0.75,
+                ease: [
+                  theme.motionConfig.ease[0],
+                  theme.motionConfig.ease[1],
+                  theme.motionConfig.ease[2],
+                  theme.motionConfig.ease[3],
+                ],
+              }
+        }
+        className="w-full"
+      >
         <KeepsakeCard
           variant="boarding-pass"
           nightSurface={isNightActive}
@@ -108,7 +127,7 @@ export function ClosingSection({
           date={trimmedDate || undefined}
           message={trimmedMessage || undefined}
         />
-      </div>
+      </motion.div>
 
       <div
         className="w-full"

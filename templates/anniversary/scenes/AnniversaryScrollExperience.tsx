@@ -21,7 +21,7 @@ type ExperienceStage = "loading" | "hook" | "story";
 /**
  * Pengalaman scroll lengkap template `anniversary`:
  * loading -> hook -> fase siang (hero -> peta pos timeline -> galeri) ->
- * fase malam (surat segel hati -> interaktif lentera -> boarding pass penutup).
+ * fase malam bertahap (surat segel hati -> interaktif lentera -> boarding pass penutup).
  */
 export function AnniversaryScrollExperience({
   content,
@@ -35,8 +35,39 @@ export function AnniversaryScrollExperience({
   const [scrollProgress, setScrollProgress] = useState(0);
   const [isNightActive, setIsNightActive] = useState(false);
   const [lanternsReleased, setLanternsReleased] = useState(false);
+  const [hasAdvancedFromLetter, setHasAdvancedFromLetter] = useState(false);
+  const [hasRevealedClosing, setHasRevealedClosing] = useState(false);
   const storyContainerRef = useRef<HTMLElement | null>(null);
   const nightArcRef = useRef<HTMLDivElement | null>(null);
+
+  const hasLetter =
+    content.scenes.letter.enabled &&
+    content.scenes.letter.text.trim().length > 0;
+  const hasInteractive = content.scenes.interactive.enabled;
+  const showInteractive =
+    hasInteractive && (!hasLetter || hasAdvancedFromLetter);
+  const showClosing =
+    (!hasLetter && !hasInteractive) ||
+    (hasLetter && !hasInteractive && hasAdvancedFromLetter) ||
+    (hasInteractive && showInteractive && hasRevealedClosing);
+
+  const scrollToElementById = useCallback(
+    (elementId: string) => {
+      if (typeof window === "undefined") {
+        return;
+      }
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+          const el = document.getElementById(elementId);
+          el?.scrollIntoView({
+            behavior: shouldReduceMotion ? "auto" : "smooth",
+            block: "start",
+          });
+        });
+      });
+    },
+    [shouldReduceMotion],
+  );
 
   const handleAdvanceToHook = useCallback(() => {
     setStage((prev) => (prev === "loading" ? "hook" : prev));
@@ -51,10 +82,24 @@ export function AnniversaryScrollExperience({
     }
   }, [onFirstSceneStart]);
 
+  const handleContinueFromLetter = useCallback(() => {
+    setHasAdvancedFromLetter(true);
+    scrollToElementById(
+      hasInteractive ? "anniversary-interactive" : "anniversary-closing",
+    );
+  }, [hasInteractive, scrollToElementById]);
+
+  const handleContinueToClosing = useCallback(() => {
+    setHasRevealedClosing(true);
+    scrollToElementById("anniversary-closing");
+  }, [scrollToElementById]);
+
   const handleRestartStory = useCallback(() => {
     setScrollProgress(0);
     setIsNightActive(false);
     setLanternsReleased(false);
+    setHasAdvancedFromLetter(false);
+    setHasRevealedClosing(false);
     setStage("loading");
     if (typeof window !== "undefined") {
       window.scrollTo({
@@ -76,6 +121,16 @@ export function AnniversaryScrollExperience({
       shouldReduceMotion,
     );
 
+    return () => {
+      cleanupMotion();
+    };
+  }, [stage, theme.motion, shouldReduceMotion]);
+
+  useEffect(() => {
+    if (stage !== "story") {
+      return;
+    }
+
     const updateProgress = () => {
       const doc = document.documentElement;
       const maxScroll = doc.scrollHeight - window.innerHeight;
@@ -95,12 +150,11 @@ export function AnniversaryScrollExperience({
     window.addEventListener("resize", updateProgress, { passive: true });
 
     return () => {
-      cleanupMotion();
       window.cancelAnimationFrame(rafId);
       window.removeEventListener("scroll", updateProgress);
       window.removeEventListener("resize", updateProgress);
     };
-  }, [stage, theme.motion, shouldReduceMotion]);
+  }, [stage, showInteractive, showClosing]);
 
   useEffect(() => {
     if (stage !== "story") {
@@ -215,30 +269,45 @@ export function AnniversaryScrollExperience({
             motion={theme.motion}
             shouldReduceMotion={shouldReduceMotion}
             isNightActive={isNightActive}
+            continueLabel={
+              hasInteractive
+                ? "Lanjut ke Pertanyaan"
+                : "Buka Boarding Pass Kenangan"
+            }
+            hasContinued={hasAdvancedFromLetter}
+            isBottomSection={!showInteractive && !showClosing}
+            onContinue={handleContinueFromLetter}
           />
 
-          <InteractiveSection
-            enabled={content.scenes.interactive.enabled}
-            question={content.scenes.interactive.question}
-            yesLabel={content.scenes.interactive.yesLabel}
-            noLabel={content.scenes.interactive.noLabel}
-            afterYes={content.scenes.interactive.afterYes}
-            shouldReduceMotion={shouldReduceMotion}
-            onAnswerYes={() => setLanternsReleased(true)}
-          />
+          {showInteractive ? (
+            <InteractiveSection
+              enabled={content.scenes.interactive.enabled}
+              question={content.scenes.interactive.question}
+              yesLabel={content.scenes.interactive.yesLabel}
+              noLabel={content.scenes.interactive.noLabel}
+              afterYes={content.scenes.interactive.afterYes}
+              shouldReduceMotion={shouldReduceMotion}
+              closingRevealed={showClosing}
+              isNightActive={isNightActive}
+              onAnswerYes={() => setLanternsReleased(true)}
+              onContinueToClosing={handleContinueToClosing}
+            />
+          ) : null}
 
-          <ClosingSection
-            headline={content.scenes.closing.headline}
-            date={content.scenes.closing.date}
-            message={content.scenes.closing.message}
-            senderName={content.sender.name}
-            recipientName={content.recipient.name}
-            recipientNickname={content.recipient.nickname}
-            shouldReduceMotion={shouldReduceMotion}
-            isNightActive={isNightActive}
-            onReachClosing={() => setLanternsReleased(true)}
-            onRestart={handleRestartStory}
-          />
+          {showClosing ? (
+            <ClosingSection
+              headline={content.scenes.closing.headline}
+              date={content.scenes.closing.date}
+              message={content.scenes.closing.message}
+              senderName={content.sender.name}
+              recipientName={content.recipient.name}
+              recipientNickname={content.recipient.nickname}
+              shouldReduceMotion={shouldReduceMotion}
+              isNightActive={isNightActive}
+              onReachClosing={() => setLanternsReleased(true)}
+              onRestart={handleRestartStory}
+            />
+          ) : null}
         </div>
       </main>
     </div>

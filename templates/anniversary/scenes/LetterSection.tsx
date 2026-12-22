@@ -1,8 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { GiftPaperCard } from "@/components/gift/GiftPrimitives";
+import { ArrowDown } from "lucide-react";
+import {
+  GiftPaperCard,
+  GiftPrimaryButton,
+} from "@/components/gift/GiftPrimitives";
 import { WaxSealEnvelope } from "@/components/gift/WaxSealEnvelope";
+import { playSfx } from "@/lib/sfx";
 import type { MotionStyle } from "@/lib/themes";
 
 export interface LetterSectionProps {
@@ -14,6 +19,10 @@ export interface LetterSectionProps {
   motion: MotionStyle;
   shouldReduceMotion: boolean;
   isNightActive?: boolean;
+  continueLabel?: string;
+  hasContinued?: boolean;
+  isBottomSection?: boolean;
+  onContinue?: () => void;
 }
 
 const CHARS_PER_TICK: Record<MotionStyle, number> = {
@@ -42,6 +51,10 @@ export function LetterSection({
   motion,
   shouldReduceMotion,
   isNightActive = false,
+  continueLabel = "Lanjut ke Pertanyaan",
+  hasContinued = false,
+  isBottomSection = false,
+  onContinue,
 }: LetterSectionProps) {
   const fullText = text.trim();
   const [envelopeOpened, setEnvelopeOpened] = useState(false);
@@ -108,7 +121,10 @@ export function LetterSection({
   return (
     <section
       aria-labelledby="anniversary-letter-heading"
-      className="mx-auto w-full max-w-xl px-5 py-12"
+      className={[
+        "mx-auto w-full max-w-xl px-5 pt-12",
+        isBottomSection ? "pb-28" : "pb-12",
+      ].join(" ")}
     >
       {!envelopeOpened ? (
         <div data-anniv-reveal="">
@@ -186,6 +202,27 @@ export function LetterSection({
               </footer>
             ) : null}
           </GiftPaperCard>
+
+          {!hasContinued && onContinue ? (
+            <div className="mt-7 flex justify-center">
+              <GiftPrimaryButton
+                type="button"
+                onClick={() => {
+                  playSfx("tap");
+                  onContinue();
+                }}
+                className={[
+                  "w-full sm:w-auto sm:min-w-[220px]",
+                  isNightActive ? "focus-visible:outline-[#F5D993]" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+              >
+                <span>{continueLabel}</span>
+                <ArrowDown className="h-4 w-4" aria-hidden="true" />
+              </GiftPrimaryButton>
+            </div>
+          ) : null}
         </div>
       )}
     </section>

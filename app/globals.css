@@ -146,10 +146,14 @@
 @keyframes gift-seal-pulse {
   0%,
   100% {
-    transform: scale(1);
+    box-shadow:
+      0 4px 12px rgba(0, 0, 0, 0.16),
+      0 0 0 0 color-mix(in srgb, var(--primary) 42%, transparent);
   }
   50% {
-    transform: scale(1.06);
+    box-shadow:
+      0 4px 12px rgba(0, 0, 0, 0.16),
+      0 0 0 10px color-mix(in srgb, var(--primary) 0%, transparent);
   }
 }
 
